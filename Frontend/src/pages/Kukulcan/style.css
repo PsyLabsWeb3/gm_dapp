@@ -1,0 +1,368 @@
+.kuk {
+  --gold: #ffda91;
+  --jade: #8bead8;
+  --edge: rgba(251, 216, 148, 0.39);
+  --space: clamp(18px, 3vw, 48px);
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  color: #fff8e3;
+  background: #092427;
+  font:
+    500 15px/1.4 system-ui,
+    sans-serif;
+  user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+.kuk canvas,
+.kuk-shade,
+.kuk-veil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.kuk canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.kuk canvas:active {
+  cursor: grabbing;
+}
+.kuk-shade {
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, #021a20af, transparent 24%, transparent 80%, #0010176b),
+    radial-gradient(ellipse, transparent 55%, #06151d42);
+}
+.kuk header {
+  position: absolute;
+  top: max(var(--space), env(safe-area-inset-top));
+  left: max(var(--space), env(safe-area-inset-left));
+  right: max(var(--space), env(safe-area-inset-right));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  text-shadow: 0 2px 9px #001d22;
+}
+.kuk small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.23em;
+  font-weight: 750;
+}
+.kuk h1,
+.kuk h2 {
+  font:
+    normal clamp(24px, 3vw, 42px) / 1.15 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 6px 0 8px;
+}
+.kuk-title span {
+  font-size: 14px;
+  font-weight: 550;
+}
+.kuk button,
+.kuk-hud span,
+.kuk-panel a,
+.kuk select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+  border: 1px solid var(--edge);
+  background: #092427db;
+  border-radius: 14px;
+  color: #fff5db;
+  font: inherit;
+  padding: 10px 17px;
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: none;
+}
+.kuk button:hover,
+.kuk-panel a:hover {
+  border-color: var(--gold);
+  background: #15454a;
+}
+.kuk button:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+.kuk svg {
+  width: 22px;
+  height: 22px;
+  color: var(--gold);
+  flex-shrink: 0;
+}
+.kuk small svg {
+  width: 17px;
+  height: 17px;
+}
+.kuk-hud {
+  display: flex;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.kuk-hud span {
+  cursor: default;
+}
+.kuk-hud button:first-of-type svg {
+  color: var(--jade);
+}
+.kuk-hud button:last-of-type {
+  padding: 10px;
+}
+.kuk-feedback,
+.kuk-warning,
+.kuk-hints,
+.kuk .kuk-action,
+.kuk-touch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+  text-align: center;
+}
+.kuk-feedback {
+  top: 23%;
+  pointer-events: none;
+}
+.kuk-feedback strong,
+.kuk-warning,
+.kuk-hints,
+.kuk-touch {
+  display: flex;
+  gap: 20px;
+  padding: 11px 20px;
+  border-radius: 24px;
+  background: #0b2226cf;
+  border: 1px solid #ffe4b443;
+  align-items: center;
+  font-size: 13px;
+  box-shadow: 0 6px 24px #060f1b20;
+}
+.kuk-feedback strong {
+  color: var(--gold);
+  font-size: 15px;
+}
+.kuk-warning {
+  bottom: 18%;
+  color: #fff3c2;
+}
+.kuk-hints,
+.kuk-touch {
+  bottom: 5%;
+  pointer-events: none;
+}
+.kuk-hints span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.kuk kbd {
+  font: 600 12px system-ui;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: #fff7e9;
+  border: 1px solid #ffffff50;
+  background: #ffffff12;
+}
+.kuk .kuk-action,
+.kuk .kuk-primary {
+  background: var(--gold);
+  color: #102825;
+  box-shadow: 0 4px 18px #071a2366;
+  font-weight: 700;
+}
+.kuk .kuk-action:hover,
+.kuk .kuk-primary:hover {
+  background: #ffe6b6;
+}
+.kuk .kuk-action {
+  bottom: 9%;
+  padding: 12px 22px;
+}
+.kuk .kuk-action kbd {
+  color: inherit;
+  border-color: #18302455;
+}
+.kuk .kuk-primary svg {
+  color: inherit;
+}
+.kuk .kuk-veil {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0012158a;
+  backdrop-filter: blur(7px);
+  padding: 14px;
+  touch-action: pan-y;
+}
+.kuk-panel {
+  width: min(405px, 100%);
+  max-height: 100%;
+  border-radius: 24px;
+  padding: 34px 28px 26px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  text-align: center;
+  overflow-y: auto;
+  touch-action: pan-y;
+  border: 1px solid var(--edge);
+  background: radial-gradient(ellipse at top, #164345, #071d22 80%);
+  box-shadow: 0 28px 80px #00100a80;
+}
+.kuk-panel > * {
+  flex-shrink: 0;
+}
+.kuk-panel progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--gold);
+}
+.kuk-panel p {
+  font-size: 14px;
+  color: #dfebdd;
+  margin: 0 0 9px;
+}
+.kuk-panel label {
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.kuk-panel strong {
+  font: normal 28px Georgia;
+  color: var(--gold);
+}
+.kuk-panel small {
+  justify-content: center;
+}
+.kuk-panel .kuk-close {
+  position: absolute;
+  right: 9px;
+  top: 9px;
+  border: none;
+  padding: 10px;
+  background: none;
+}
+.kuk .kuk-stick,
+.kuk .kuk-run,
+.kuk .kuk-touch {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .kuk header {
+    gap: 6px;
+  }
+  .kuk h1 {
+    font-size: clamp(19px, 4vw, 28px);
+  }
+  .kuk-title span {
+    font-size: 12px;
+    display: block;
+  }
+  .kuk small {
+    font-size: 9px;
+  }
+  .kuk-hud {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .kuk-hud button,
+  .kuk-hud span,
+  .kuk-hud button:last-of-type {
+    padding: 7px;
+    gap: 3px;
+    min-height: 40px;
+    border-radius: 12px;
+  }
+  .kuk-hud svg {
+    width: 18px;
+  }
+  .kuk .kuk-hints,
+  .kuk kbd {
+    display: none;
+  }
+  .kuk .kuk-stick,
+  .kuk .kuk-run {
+    display: flex;
+    position: absolute;
+    bottom: max(26px, env(safe-area-inset-bottom));
+    border-radius: 50%;
+    background: #09242780;
+    border: 2px solid #ffe4abbb;
+  }
+  .kuk .kuk-stick {
+    width: 110px;
+    height: 110px;
+    left: max(22px, env(safe-area-inset-left));
+    padding: 0;
+  }
+  .kuk-stick span {
+    width: 43px;
+    height: 43px;
+    border-radius: 50%;
+    background: #f9debacc;
+    pointer-events: none;
+  }
+  .kuk .kuk-run {
+    right: max(22px, env(safe-area-inset-right));
+    width: 74px;
+    height: 74px;
+    font-size: 13px;
+  }
+  .kuk .kuk-run:active {
+    background: #997535;
+  }
+  .kuk .kuk-touch {
+    display: block;
+    font-size: 11px;
+    padding: 6px 11px;
+    bottom: 152px;
+  }
+  .kuk .kuk-action {
+    bottom: 114px;
+    right: max(18px, env(safe-area-inset-right));
+    left: auto;
+    transform: none;
+    font-size: 13px;
+    padding: 12px;
+  }
+  .kuk-feedback {
+    top: 31%;
+  }
+  .kuk-veil .kuk-panel {
+    padding: 26px 20px;
+  }
+}
+@media (max-height: 490px) {
+  .kuk {
+    --space: 12px;
+  }
+  .kuk .kuk-touch {
+    bottom: 10px;
+  }
+  .kuk-title span {
+    font-size: 12px;
+  }
+  .kuk-feedback {
+    top: 26%;
+  }
+}

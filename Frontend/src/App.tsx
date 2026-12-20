@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { Navbar } from './components/Navbar'
@@ -7,6 +8,8 @@ import { Mint } from './pages/Mint'
 import { PageTransition } from './components/PageTransition'
 import backgroundImage from './assets/background.webp'
 import './App.css'
+
+const Kukulcan = lazy(() => import('./pages/Kukulcan'))
 
 function AnimatedRoutes() {
   const location = useLocation()
@@ -29,6 +32,20 @@ function AnimatedRoutes() {
 function App() {
   return (
     <BrowserRouter>
+      <Routes>
+        <Route path="/jugar/kukulcan" element={
+          <Suspense fallback={<div role="status">Preparando el templo…</div>}>
+            <Kukulcan />
+          </Suspense>
+        } />
+        <Route path="*" element={<Site />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+function Site() {
+  return (
       <div
         className="h-screen flex flex-col overflow-hidden relative"
         style={{
@@ -93,7 +110,6 @@ function App() {
           }}
         />
       </div>
-    </BrowserRouter>
   )
 }
 
