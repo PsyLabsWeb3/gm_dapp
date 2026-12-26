@@ -1,3 +1,4 @@
+import { createPortal } from './portal'
 import { paving } from './paving'
 import { floor, stairs } from './terrain'
 import * as T from 'three'
@@ -72,6 +73,7 @@ function hingeLid(chest: T.Group) {
   cover.geometry.setIndex(lid)
   geometry.setIndex(base)
   const joint = new T.Group()
+  joint.name = 'lidHinge'
   joint.position.set(0, 1.86, -1.12)
   cover.position.copy(joint.position).negate()
   cover.castShadow = true
@@ -185,9 +187,13 @@ export function buildMap(
   block(-8.5, 8.15, 2.9, 1.1, 1.65)
   place('calendar', 0, -10.75, 4.4, 1.52, Math.PI / 2)
   block(0, -10.8, 4.25, 1.25, 4.4)
+  // Split the source mesh once. Each cloned chest now has an independent hinge.
+  hingeLid(assets.get('cofre')!)
+  const portal = createPortal()
+  scene.add(portal.group)
   const chest = place('cofre', -2.48, 2.83, 1.48, 0, 0.38)
   block(-2.48, 2.83, 1.17, 1.23, 1.45)
-  const lid = hingeLid(chest)
+  const lid = chest.getObjectByName('lidHinge')!
   lid.rotation.x = 1.81
   const seal = chest.getObjectByName('sello')
   points.set('cofre', new T.Vector3(-2.48, 0, 2.83))
@@ -233,10 +239,13 @@ export function buildMap(
   halo.scale.setScalar(1.82)
   halo.rotation.x = Math.PI / 2
   scene.add(halo)
-  function update(state: Progress) {
+  function update(state: Progress, active: boolean) {
+    portal.group.visible = active
+    if (active) points.set('portal', new T.Vector3(portal.group.position.x, 0, portal.group.position.z))
+    else points.delete('portal')
     const open = unlocked(state)
     if (seal) seal.visible = open
-    halo.visible = open
+    halo.visible = open && !active
     symbols.forEach(({ id, gem }) => (gem.visible = state.lit.includes(id)))
     for (const [id, f] of fires) {
       const lit = state.lit.includes(id)
@@ -245,7 +254,8 @@ export function buildMap(
     for (const [id, item] of items) item.visible = !state.found.includes(id)
   }
   function animate(t: number, p: T.Vector3, state: Progress, dt: number) {
-    lid.rotation.x = T.MathUtils.damp(lid.rotation.x, halo.visible ? 0 : 1.81, 6, dt)
+    lid.rotation.x = T.MathUtils.damp(lid.rotation.x, points.has('portal') ? 0 : 1.81, 6, dt)
+    if (portal.group.visible) portal.animate(t)
     for (const f of fires.values()) {
       f.children[0].position.y = 0.15 + 0.06 * Math.sin(3 * t)
       for (let i = 1; i <= 4; i++)
@@ -281,5 +291,12 @@ export function buildMap(
       }
     }
   }
-  return { points, obstacles, update, animate }
+  function camera(cam: T.Vector3, player: T.Vector3) {
+    // Occlusion only affects rendering. The active portal and the open chest persist.
+    const center = portal.group.position
+    const t = (center.z - player.z) / (cam.z - player.z)
+    const blocksView = t > 0 && t < 1 && Math.abs(player.x + (cam.x - player.x) * t - center.x) < 2.15
+    portal.group.visible = points.has('portal') && !blocksView
+  }
+  return { points, obstacles, update, animate, camera }
 }

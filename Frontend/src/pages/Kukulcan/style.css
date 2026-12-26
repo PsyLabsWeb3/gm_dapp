@@ -366,3 +366,57 @@
     top: 26%;
   }
 }
+
+.kuk-rewards {
+  display: grid;
+  gap: 7px;
+  padding: 16px 10px;
+  background: linear-gradient(130deg, #23565080, #0c282f);
+  border: 1px solid #8bead852;
+  border-radius: 17px;
+}
+.kuk-rewards p {
+  font-size: 13px;
+  margin: 0;
+}
+.kuk-rewards strong {
+  color: var(--jade);
+}
+.kuk-panel p.kuk-unlocked {
+  padding: 12px;
+  color: var(--jade);
+  background: #0a272e;
+  border: 1px solid #8bead845;
+  border-radius: 14px;
+}
+.kuk-crossing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #45c5acb0, #002c31ed);
+  z-index: 3;
+}
+.kuk-crossing span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 22px;
+  border: 1px solid var(--edge);
+  background: #05242bd9;
+  border-radius: 17px;
+}
+@media (max-width: 480px) {
+  .kuk-title {
+    max-width: 48%;
+  }
+  .kuk-title span {
+    font-size: 12px;
+  }
+  .kuk-hud {
+    white-space: nowrap;
+  }
+  .kuk-hud button[aria-label='XP de la selva'] svg {
+    display: none;
+  }
+}

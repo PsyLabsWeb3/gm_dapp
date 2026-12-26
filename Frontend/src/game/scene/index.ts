@@ -1,3 +1,6 @@
+import type { Journey, Level, Ledger, Prize, Location } from '../progress/journey'
+import { start } from '../progress/journey'
+import type { createJungle } from './jungle'
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { controls } from '../input'
@@ -7,6 +10,12 @@ import { floor, playerRadius, walkable } from './terrain'
 import { valley } from './valley'
 
 type Events = {
+  journey: Journey
+  ledger: () => Ledger
+  treasure: (id: string, xp: Prize) => void
+  checkpoint: (level: Level, point: Location) => void
+  traveling: (busy: boolean) => void
+  travelError: () => void
   state: () => Progress
   action: (target: Target) => void
   near: (target: Target | null) => void
@@ -45,6 +54,11 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     time = 0,
     until = 0,
     frame = 0
+  let jungle: ReturnType<typeof createJungle> | undefined
+  let treasure: ReturnType<NonNullable<typeof jungle>['animate']>
+  let level: Level = 'temple'
+  let traveling = false
+  const journey = events.journey
   let target: Target | null = null
   const mobile = matchMedia('(pointer: coarse)').matches
   let quality = mobile ? 0.85 : 1
@@ -55,6 +69,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(54, 1, 0.055, 200)
   const scene = new T.Scene()
+  const lightOffset = new T.Vector3(-12, 14, -9)
   const assets = new Map<string, T.Group>()
   const light = new T.DirectionalLight(0xffe0ab, 3.1)
   light.position.set(-12, 14, -9)
@@ -64,7 +79,8 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   light.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
   light.shadow.normalBias = 0.027
   light.shadow.bias = -0.00035
-  scene.add(light, new T.HemisphereLight(0xfff5dc, 0x978468, 1.55))
+  const skyLight = new T.HemisphereLight(0xfff5dc, 0x978468, 1.55)
+  scene.add(light, light.target, skyLight)
   const fill = new T.DirectionalLight(0xc6ebff, 1.08)
   fill.position.set(3, 6, 8)
   scene.add(fill)
@@ -141,7 +157,21 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   }
   reset()
   function act() {
-    if (paused || !ready || !target || until > time) return
+    if (paused || traveling || !ready || !target || until > time) return
+    if (target === 'portal') {
+      if (journey.portal) void travel()
+      return
+    }
+    if (target === 'tesoro' && treasure) {
+      const { id, xp, point } = treasure
+      player.rotation.y = Math.atan2(point.x - player.position.x, point.z - player.position.z)
+      until = time + 0.77
+      play('Interact')
+      events.treasure(id, xp)
+      target = null
+      events.near(null)
+      return
+    }
     const point = map?.points.get(target)
     if (point && point.distanceTo(player.position) > 0.15) {
       player.rotation.y = Math.atan2(point.x - player.position.x, point.z - player.position.z)
@@ -149,7 +179,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     until = time + 0.77
     play('Interact')
     events.action(target)
-    map?.update(events.state())
+    map?.update(events.state(), journey.portal)
   }
   const playerPos = player.position
   const center = new T.Vector3(),
@@ -157,17 +187,103 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     dir = new T.Vector3()
   const ray = new T.Ray()
   const clamp = T.MathUtils.clamp
-  function move(x: number, z: number) {
-    if (Math.abs(x) > 11.65 || z > 11.72 || z < -11.02 || !map) return
-    if (!walkable(x, z)) return
-    const y = floor(x, z)
-    for (const box of map.obstacles) {
+  function activeForest() {
+    return level === 'jungle' ? jungle : undefined
+  }
+  function height(x: number, z: number) {
+    return activeForest()?.height(x, z) ?? floor(x, z)
+  }
+  function openAt(x: number, z: number, forest: ReturnType<typeof createJungle> | undefined) {
+    if (!forest && (Math.abs(x) > 11.65 || z > 11.72 || z < -11.02 || !walkable(x, z))) return false
+    const y = forest ? forest.height(x, z) : floor(x, z)
+    for (const box of forest?.obstacles ?? map!.obstacles) {
       if (y >= box.max.y || y + 1.85 < box.min.y) continue
       const dx = x - clamp(x, box.min.x, box.max.x),
         dz = z - clamp(z, box.min.z, box.max.z)
-      if (dx * dx + dz * dz < playerRadius * playerRadius) return
+      if (dx * dx + dz * dz < playerRadius * playerRadius) return false
     }
-    playerPos.set(x, y, z)
+    return true
+  }
+  function move(x: number, z: number) {
+    if (openAt(x, z, activeForest())) playerPos.set(x, height(x, z), z)
+  }
+  let savedAt = 0
+  function checkpoint() {
+    if (!ready || traveling) return
+    const point = activeForest()?.location(playerPos, input.yaw) ?? {
+      x: playerPos.x,
+      z: playerPos.z,
+      yaw: input.yaw,
+    }
+    const prior = journey[level]
+    if (level !== journey.level || point.x !== prior.x || point.z !== prior.z || point.yaw !== prior.yaw)
+      events.checkpoint(level, point)
+    savedAt = time
+  }
+  window.addEventListener('pagehide', checkpoint)
+
+  function arrive(destination: Level, point: Location) {
+    const forest = destination === 'jungle' ? jungle : undefined
+    const origin = forest ? forest.prepare(point) : point
+    let { x, z } = origin
+    if (!openAt(x, z, forest)) {
+      let found = false
+      for (let step = 1; step <= 20 && !found; step++)
+        for (let n = 0; n < 16; n++) {
+          x = origin.x + 0.5 * step * Math.sin((n * Math.PI) / 8)
+          z = origin.z + 0.5 * step * Math.cos((n * Math.PI) / 8)
+          if (openAt(x, z, forest)) {
+            found = true
+            break
+          }
+        }
+      if (!found) {
+        if (forest) throw new Error('No safe landing')
+        x = start.x
+        z = start.z
+      }
+    }
+    reset()
+    level = destination
+    camera.far = forest?.far ?? 200
+    camera.updateProjectionMatrix()
+    const world = forest?.scene ?? scene
+    world.add(player, light, light.target, skyLight, fill)
+    light.position.copy(lightOffset)
+    light.target.position.set(0, 0, 0)
+    playerPos.set(x, height(x, z), z)
+    input.yaw = point.yaw
+    player.rotation.y = Math.PI + point.yaw
+    cameraDistance = 4.7
+    play('Idle')
+  }
+  async function loadForest() {
+    if (!jungle) {
+      const { createJungle } = await import('./jungle')
+      if (dead) return
+      jungle = createJungle(assets, journey.seed, mobile)
+    }
+    arrive('jungle', journey.jungle)
+  }
+  async function travel() {
+    if (traveling || !ready) return
+    checkpoint()
+    input.reset()
+    traveling = true
+    events.traveling(true)
+    try {
+      if (level === 'temple') await loadForest()
+      else arrive('temple', journey.temple)
+    } catch {
+      if (!dead) events.travelError()
+    } finally {
+      traveling = false
+      if (!dead) {
+        checkpoint()
+        events.traveling(false)
+        last = performance.now()
+      }
+    }
   }
   let last = 0,
     cameraDistance = 5.4
@@ -178,7 +294,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     time += dt
     const { x, y, run } = input.motion()
     const angle = input.yaw
-    if (time >= until) {
+    if (!traveling && time >= until) {
       const m = Math.hypot(x, y)
       if (m > 0.1) {
         const dx = x * Math.cos(angle) - y * Math.sin(angle)
@@ -196,17 +312,25 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     }
     mixer?.update(dt)
     const state = events.state()
-    map.animate(time, playerPos, state, dt)
+    const forest = activeForest()
+    if (forest) {
+      treasure = forest.animate(time, playerPos, events.ledger(), dt)
+      light.target.position.copy(playerPos)
+      light.position.copy(playerPos).add(lightOffset)
+    } else map.animate(time, playerPos, state, dt)
+    if (time - savedAt > 1.2) checkpoint()
     let closest: Target | null = null,
       distance = 2.25
-    for (const [id, v] of map.points) {
-      if (state.lit.includes(id as Torch) || state.found.includes(id as Bottle)) continue
-      const d = playerPos.distanceTo(v)
-      if (d < distance && Math.abs(v.y - playerPos.y) < 0.85) {
-        closest = id
-        distance = d
+    if (forest) closest = treasure ? 'tesoro' : null
+    else
+      for (const [id, v] of map.points) {
+        if (state.lit.includes(id as Torch) || state.found.includes(id as Bottle)) continue
+        const d = playerPos.distanceTo(v)
+        if (d < distance && Math.abs(v.y - playerPos.y) < 0.85) {
+          closest = id
+          distance = d
+        }
       }
-    }
     if (target !== closest) {
       target = closest
       events.near(target)
@@ -222,20 +346,20 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     let length = (camera.aspect < 1 ? 5.3 : 4.7) * input.zoom
     const edgeX = (Math.sign(dir.x) * 13.6 - center.x) / dir.x
     const edgeZ = (Math.sign(dir.z) * 13.7 - center.z) / dir.z
-    if (dir.x) length = Math.min(length, edgeX)
-    if (dir.z) length = Math.min(length, edgeZ)
-    for (const box of map.obstacles) {
-      if (ray.intersectBox(box, hit))
-        length = Math.min(length, Math.max(0.68, center.distanceTo(hit) - 0.23))
+    if (!forest && dir.x) length = Math.min(length, edgeX)
+    if (!forest && dir.z) length = Math.min(length, edgeZ)
+    for (const box of forest?.obstacles ?? map.obstacles) {
+      if (ray.intersectBox(box, hit)) length = Math.min(length, Math.max(0.68, center.distanceTo(hit) - 0.23))
     }
     cameraDistance = Math.min(length, T.MathUtils.damp(cameraDistance, length, 7, dt))
     camera.position.copy(center).addScaledVector(dir, cameraDistance)
-    camera.position.y = Math.max(floor(camera.position.x, camera.position.z) + 0.32, camera.position.y)
+    camera.position.y = Math.max(height(camera.position.x, camera.position.z) + 0.32, camera.position.y)
     camera.lookAt(center)
     player.visible = cameraDistance > 1.08
     motes.rotation.y = time * 0.017
     motes.position.y = 0.18 * Math.sin(time * 0.65)
-    renderer.render(scene, camera)
+    if (!forest) map.camera(camera.position, playerPos)
+    renderer.render(forest?.scene ?? scene, camera)
     if (!ready) {
       ready = true
       events.loaded(100)
@@ -250,18 +374,29 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       events.loaded(Math.floor((95 * ++loaded) / essential.length))
     }),
   )
-    .then(() => {
+    .then(async () => {
       if (dead) return
       map = buildMap(scene, assets, load, () => {
         if (!dead) events.warn()
       })
-      map.update(events.state())
+      map.update(events.state(), journey.portal)
       const model = assets.get('kukulcan')!
       player.add(model)
       scene.add(player)
       mixer = new T.AnimationMixer(model)
       for (const clip of clips) actions.set(clip.name, mixer.clipAction(clip))
       play('Idle')
+      if (journey.level === 'jungle') {
+        try {
+          await loadForest()
+        } catch {
+          if (dead) return
+          arrive('temple', journey.temple)
+          events.checkpoint('temple', { x: playerPos.x, z: playerPos.z, yaw: input.yaw })
+          events.travelError()
+        }
+      } else arrive('temple', journey.temple)
+      if (dead) return
       if (!paused) tick(performance.now())
       else {
         ready = true
@@ -269,7 +404,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       }
     })
     .catch(() => {
-      if (!dead) events.fail('No se pudo cargar el templo. Revisa tu conexión y vuelve a intentarlo.')
+      if (!dead) events.fail('No se pudo cargar el nivel. Revisa tu conexión y vuelve a intentarlo.')
     })
   function lost(e: Event) {
     e.preventDefault()
@@ -279,9 +414,11 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   return {
     input,
     act,
+    travel,
+    checkpoint,
     restart() {
       reset()
-      map?.update(events.state())
+      map?.update(events.state(), journey.portal)
     },
     quality(value: number) {
       quality = value
@@ -289,16 +426,20 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     },
     pause(value: boolean) {
       if (paused === value) return
+      if (value) checkpoint()
       paused = value
       input.reset()
       cancelAnimationFrame(frame)
-      if (!paused && map) {
+      if (!paused && map && ready) {
         last = performance.now()
         frame = requestAnimationFrame(tick)
       }
     },
     dispose() {
+      checkpoint()
       dead = true
+      window.removeEventListener('pagehide', checkpoint)
+      jungle?.dispose()
       cancelAnimationFrame(frame)
       canvas.removeEventListener('webglcontextlost', lost)
       observer.disconnect()
