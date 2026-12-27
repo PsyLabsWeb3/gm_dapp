@@ -65,7 +65,7 @@ export function Navbar() {
             >
               Marketplace
             </Link>
-            <Link to="/jugar/kukulcan" className="text-[#F9B064] text-xl font-bold">Jugar</Link>
+            <Link to="/jugar/kukulcan" className="text-[#F9B064] text-xl font-bold">Game</Link>
           </div>
 
           {/* Right side - Hamburger + Connect Button */}
@@ -121,7 +121,7 @@ export function Navbar() {
                 Marketplace
               </Link>
               <Link to="/jugar/kukulcan" onClick={() => setIsMenuOpen(false)}
-                className="text-[#F9B064] py-2 text-sm font-bold">Jugar</Link>
+                className="text-[#F9B064] py-2 text-sm font-bold">Game</Link>
             </div>
           </div>
         )}

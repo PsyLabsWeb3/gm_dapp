@@ -50,6 +50,8 @@ La selva se carga al cruzar o reanudar el segundo nivel. `generation.ts` reprodu
 
 El FBX original se conserva en `Guerrero Maya/3D assets/KUKULCAN 3D/Kukulcan Character`. La copia editable es `Guerrero Maya/3D assets/KUKULCAN 3D/Kukulcan-demo-rig.blend`. Incluye el esqueleto y las acciones Idle, Walk, Run e Interact. Los pesos y las animaciones se crearon para esta demo y se pueden retocar en Blender. Los 25 archivos GLB para la web están en `public/game/kukulcan`. Se utiliza una versión por diseño de botella y el templo de menor peso.
 
+En el juego, `src/game/scene/locomotion.ts` conserva Idle e Interact del GLB y calcula cada paso a partir de la distancia recorrida después de resolver colisiones. Los clips Walk y Run quedan como referencia en el archivo. Si se cambia el modelo, revisa los nombres de los huesos y las medidas del tobillo, el talón y la punta de la bota en `footstep`. Las pruebas de locomoción usan el esqueleto y las botas del GLB publicado.
+
 Los archivos optimizados ya están incluidos. Para regenerarlos desde los originales, usar una carpeta de trabajo vacía, separada de la dApp. El siguiente ejemplo parte de `Frontend` en la computadora de desarrollo.
 
 ```sh

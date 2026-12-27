@@ -1,3 +1,4 @@
+import { createLocomotion, runSpeed, walkSpeed } from './locomotion'
 import type { Journey, Level, Ledger, Prize, Location } from '../progress/journey'
 import { start } from '../progress/journey'
 import type { createJungle } from './jungle'
@@ -132,21 +133,13 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     assets.set(key, root)
     return root
   }
-  let mixer: T.AnimationMixer | undefined
+  let motion: ReturnType<typeof createLocomotion> | undefined
   let map: ReturnType<typeof buildMap> | undefined
-  let current: T.AnimationAction | undefined
-  const actions = new Map<string, T.AnimationAction>()
-  function play(id: string) {
-    const next = actions.get(id)
-    if (!next || current === next) return
-    current?.fadeOut(0.14)
-    next.reset().fadeIn(0.14).play()
-    current = next
-  }
   const player = new T.Group()
   function reset() {
     player.position.set(0, 0, 8.9)
     player.rotation.y = Math.PI
+    motion?.reset(player.rotation.y)
     input.yaw = 0
     input.pitch = 0.174
     input.zoom = 1
@@ -166,7 +159,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       const { id, xp, point } = treasure
       player.rotation.y = Math.atan2(point.x - player.position.x, point.z - player.position.z)
       until = time + 0.77
-      play('Interact')
+      motion?.interact()
       events.treasure(id, xp)
       target = null
       events.near(null)
@@ -177,7 +170,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       player.rotation.y = Math.atan2(point.x - player.position.x, point.z - player.position.z)
     }
     until = time + 0.77
-    play('Interact')
+    motion?.interact()
     events.action(target)
     map?.update(events.state(), journey.portal)
   }
@@ -255,7 +248,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     input.yaw = point.yaw
     player.rotation.y = Math.PI + point.yaw
     cameraDistance = 4.7
-    play('Idle')
+    motion?.reset(player.rotation.y)
   }
   async function loadForest() {
     if (!jungle) {
@@ -294,23 +287,30 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     time += dt
     const { x, y, run } = input.motion()
     const angle = input.yaw
+    const oldX = playerPos.x,
+      oldZ = playerPos.z
     if (!traveling && time >= until) {
       const m = Math.hypot(x, y)
       if (m > 0.1) {
         const dx = x * Math.cos(angle) - y * Math.sin(angle)
         const dz = -x * Math.sin(angle) - y * Math.cos(angle)
-        const speed = ((run ? 5.4 : 3.05) * dt) / Math.max(1, m)
-        const delta = Math.atan2(dx, dz) - player.rotation.y
-        player.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-16 * dt))
+        const speed = ((run ? runSpeed : walkSpeed) * dt) / Math.max(1, m)
         const steps = Math.max(1, Math.ceil(dt / 0.04))
         for (let i = 0; i < steps; i++) {
           move(playerPos.x + (dx * speed) / steps, playerPos.z)
           move(playerPos.x, playerPos.z + (dz * speed) / steps)
         }
-        play(run ? 'Run' : 'Walk')
-      } else play('Idle')
+      }
     }
-    mixer?.update(dt)
+    // Read actual motion after collision resolution, before the jungle recenters.
+    const movedX = playerPos.x - oldX,
+      movedZ = playerPos.z - oldZ
+    const traveled = Math.hypot(movedX, movedZ)
+    if (traveled > 1e-6) {
+      const delta = Math.atan2(movedX, movedZ) - player.rotation.y
+      player.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-16 * dt))
+    }
+    motion?.update(dt, traveled, playerPos, player.rotation.y, height)
     const state = events.state()
     const forest = activeForest()
     if (forest) {
@@ -383,9 +383,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       const model = assets.get('kukulcan')!
       player.add(model)
       scene.add(player)
-      mixer = new T.AnimationMixer(model)
-      for (const clip of clips) actions.set(clip.name, mixer.clipAction(clip))
-      play('Idle')
+      motion = createLocomotion(model, clips)
       if (journey.level === 'jungle') {
         try {
           await loadForest()
@@ -444,7 +442,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       canvas.removeEventListener('webglcontextlost', lost)
       observer.disconnect()
       input.dispose()
-      mixer?.stopAllAction()
+      motion?.dispose()
       light.shadow.dispose()
       disposeAll([scene, ...assets.values()])
       renderer.dispose()
