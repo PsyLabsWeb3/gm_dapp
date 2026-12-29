@@ -23,8 +23,9 @@ const stride = 1.9
 const motionKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']
 
 export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, onArrive, onHear }: Options) {
+  const mobile = matchMedia('(pointer: coarse)').matches
   const scene = new T.Scene()
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, alpha: false, powerPreference: 'high-performance' })
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
   renderer.shadowMap.enabled = true
@@ -42,7 +43,7 @@ export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, 
   scene.environmentIntensity = 0.055
   let loaded
   try {
-    loaded = await scenery(scene, () => signal.aborted)
+    loaded = await scenery(scene, () => signal.aborted, mobile)
     signal.throwIfAborted()
   } catch (error) {
     release(scene)
@@ -82,10 +83,45 @@ export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, 
   let frame = 0
   let last = performance.now()
 
+  let resolution = 1
+  let frameTime = 0
+  let frames = 0
+  let fastWindows = 0
+
+  function adaptResolution(elapsed: number) {
+    if (document.hidden) {
+      frameTime = frames = fastWindows = 0
+      return
+    }
+    frameTime += Math.min(elapsed, 250)
+    frames++
+    if (frameTime < 1000) return
+    const average = frameTime / frames
+    frameTime = frames = 0
+    const previous = resolution
+    if (average > 21) {
+      resolution = Math.max(0.65, resolution - 0.1)
+      fastWindows = 0
+    } else if (average < 17.5) {
+      if (++fastWindows >= 5) {
+        resolution = Math.min(1, resolution + 0.05)
+        fastWindows = 0
+      }
+    } else {
+      fastWindows = 0
+    }
+    if (resolution !== previous) resize()
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    last = performance.now()
+    frameTime = frames = fastWindows = 0
+  }, { signal })
+
   function resize() {
     width = Math.max(1, canvas.clientWidth)
     height = Math.max(1, canvas.clientHeight)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5, Math.sqrt(1_800_000 / (width * height))))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 0.9025 : 1.5, Math.sqrt(1_800_000 / (width * height))) * resolution)
     renderer.setSize(width, height, false)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
@@ -184,8 +220,10 @@ export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, 
   }
 
   function render(now: number) {
-    const dt = Math.min((now - last) / 1000, 0.044)
+    const elapsed = now - last
+    const dt = Math.min(elapsed / 1000, 0.12)
     last = now
+    adaptResolution(elapsed)
     const sin = Math.sin(yaw)
     const cos = Math.cos(yaw)
 
@@ -197,13 +235,17 @@ export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, 
     const sideways = T.MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + stick.sideways, -1, 1)
     let moved = 0
     if (!paused && (straight || sideways)) {
-      const step = dt * 6 / Math.max(1, Math.hypot(straight, sideways))
+      // Bound each collision test even when several simulation steps fit in one render frame.
+      const steps = Math.max(1, Math.ceil(dt * 60))
+      const step = dt * 6 / (steps * Math.max(1, Math.hypot(straight, sideways)))
       const fromX = x
       const fromZ = z
-      const nextX = x + (sideways * cos - straight * sin) * step
-      if (walkable(nextX, z, obstacles)) x = nextX
-      const nextZ = z + (-sideways * sin - straight * cos) * step
-      if (walkable(x, nextZ, obstacles)) z = nextZ
+      const dx = (sideways * cos - straight * sin) * step
+      const dz = (-sideways * sin - straight * cos) * step
+      for (let i = 0; i < steps; i++) {
+        if (walkable(x + dx, z, obstacles)) x += dx
+        if (walkable(x, z + dz, obstacles)) z += dz
+      }
       moved = Math.hypot(x - fromX, z - fromZ)
       walked += moved
       if (walked >= stride) {
@@ -268,6 +310,7 @@ export async function explore({ canvas, signal, onNear, onOpen, onLock, onStep, 
       // Keep the last frame on screen behind the panel instead of rendering it again.
       cancelAnimationFrame(frame)
       if (!paused) {
+        frameTime = frames = fastWindows = 0
         last = performance.now()
         frame = requestAnimationFrame(render)
       }

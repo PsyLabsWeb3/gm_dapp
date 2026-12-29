@@ -34,7 +34,8 @@ const volume: Record<Source, number> = { fire: 2, forge: 0.9, coins: 0.8, sea: 1
 
 // Each place is a short loop computed once; walking around only moves its volume and direction.
 export function places(context: BaseAudioContext, out: AudioNode) {
-  const rate = context.sampleRate
+  // These ambience loops have no useful content above 12 kHz. The context resamples on playback.
+  const rate = Math.min(context.sampleRate, 24000)
 
   function loop(seconds: number, fill: (data: Float32Array) => void) {
     const buffer = context.createBuffer(1, Math.round(rate * seconds), rate)
@@ -103,8 +104,10 @@ export function places(context: BaseAudioContext, out: AudioNode) {
     source.loop = true
     const gain = context.createGain()
     gain.gain.value = 0
-    const side = context.createStereoPanner()
-    source.connect(gain).connect(side).connect(out)
+    const side = typeof context.createStereoPanner === 'function' ? context.createStereoPanner() : undefined
+    source.connect(gain)
+    if (side) gain.connect(side).connect(out)
+    else gain.connect(out)
     source.start()
     return { kind, gain, side }
   })
@@ -112,7 +115,7 @@ export function places(context: BaseAudioContext, out: AudioNode) {
   return (heard: Heard) => {
     for (const { kind, gain, side } of voices) {
       gain.gain.setTargetAtTime(heard[kind].level * volume[kind], context.currentTime, 0.15)
-      side.pan.setTargetAtTime(heard[kind].pan, context.currentTime, 0.1)
+      side?.pan.setTargetAtTime(heard[kind].pan, context.currentTime, 0.1)
     }
   }
 }

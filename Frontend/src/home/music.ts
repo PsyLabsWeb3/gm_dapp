@@ -171,65 +171,158 @@ export function compose(context: BaseAudioContext, out: AudioNode) {
   }
 }
 
-// Browsers only allow sound after a gesture, so it starts with the first key or click. M mutes it.
-// Returns the ways to play an effect and to place the sounds of the city on top of the night.
-export function music(signal: AbortSignal) {
+// Unlock Web Audio from a direct gesture and report the state the browser actually reached.
+export function music(signal: AbortSignal, onActive: (active: boolean) => void) {
   let context: AudioContext | undefined
   let effect: ReturnType<typeof effects> | undefined
   let around: ReturnType<typeof places> | undefined
+  let lastHeard: Heard | undefined
+  let pendingEffect: { name: Effect; at: number } | undefined
   let muted = false
   let timer = 0
+  let frame = 0
+  let ambienceFrame = 0
+
+  function update() {
+    if (signal.aborted) return
+    const active = !muted && !document.hidden && context?.state === 'running'
+    onActive(active)
+    if (!active) {
+      cancelAnimationFrame(frame)
+      frame = 0
+      return
+    }
+    if (!timer && !frame) frame = requestAnimationFrame(() => initialize(context!))
+  }
+
+  function initialize(audio: AudioContext) {
+    frame = 0
+    if (signal.aborted || muted || audio.state !== 'running') return
+
+    try {
+      const limiter = audio.createDynamicsCompressor()
+      limiter.connect(audio.destination)
+      const near = audio.createGain()
+      near.gain.value = 0.7
+      near.connect(limiter)
+      effect = effects(audio, near)
+      if (pendingEffect && performance.now() - pendingEffect.at < 250) {
+        effect(pendingEffect.name, audio.currentTime + 0.01)
+      }
+      pendingEffect = undefined
+
+      const night = audio.createGain()
+      night.gain.value = 0.6
+      night.connect(limiter)
+      const play = compose(audio, night)
+      let second = 0
+      let next = audio.currentTime + 0.1
+      timer = window.setInterval(() => {
+        if (audio.state !== 'running') return
+        if (next < audio.currentTime - 0.3) {
+          const missed = Math.ceil(audio.currentTime - next)
+          second += missed
+          next += missed
+        }
+        while (next < audio.currentTime + 0.3) play(second++, next++)
+      }, 80)
+
+      // Ambient buffers take the longest to build. Start effects and music one frame earlier.
+      ambienceFrame = requestAnimationFrame(() => {
+        ambienceFrame = 0
+        if (signal.aborted) return
+        try {
+          around = places(audio, near)
+          if (lastHeard) around(lastHeard)
+        } catch (error) {
+          console.warn('Could not initialize home ambience', error)
+        }
+      })
+    } catch (error) {
+      console.warn('Could not initialize home audio', error)
+      void audio.close().catch(() => {})
+      context = undefined
+      effect = undefined
+      update()
+    }
+  }
 
   function sync() {
     if (!context) return
-    void (muted || document.hidden ? context.suspend() : context.resume())
+    const operation = muted || document.hidden ? context.suspend() : context.resume()
+    void operation.then(update, update)
   }
 
   function start() {
-    if (!context) {
-      context = new AudioContext()
-      // The compressor keeps overlapping voices and drums from clipping.
-      const limiter = context.createDynamicsCompressor()
-      limiter.connect(context.destination)
-      const night = context.createGain()
-      night.gain.value = 0.6
-      night.connect(limiter)
-      const near = context.createGain()
-      near.gain.value = 0.7
-      near.connect(limiter)
-      effect = effects(context, near)
-      around = places(context, near)
-      const play = compose(context, night)
-      let second = 0
-      let next = context.currentTime + 0.1
-      timer = window.setInterval(() => {
-        // Schedule slightly ahead so timer jitter is not audible.
-        while (context && next < context.currentTime + 0.3) play(second++, next++)
-      }, 80)
+    if (muted || signal.aborted || document.hidden) return
+    try {
+      // Keep playback audible after a gesture when the iOS ringer is silenced.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      if (session && session.type !== 'playback') {
+        const previousType = session.type
+        try {
+          session.type = 'playback'
+          signal.addEventListener('abort', () => {
+            if (session.type === 'playback') session.type = previousType
+          }, { once: true })
+        } catch {
+          // Some browsers restrict modifications to the audio session.
+        }
+      }
+      if (!context) {
+        context = new AudioContext()
+        context.addEventListener('statechange', update, { signal })
+      }
+      sync()
+    } catch (error) {
+      console.warn('Could not unlock home audio', error)
+      update()
     }
-    sync()
   }
 
-  // A touch screen lets sound begin only as the finger lifts, not as it lands.
-  for (const gesture of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(gesture, start, { signal })
-  window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyM' && !event.repeat && !event.metaKey && !event.ctrlKey) muted = !muted
+  function toggle() {
+    if (!muted && context?.state === 'running') {
+      muted = true
+      pendingEffect = undefined
+      update()
+      sync()
+      return
+    }
+    muted = false
     start()
+  }
+
+  window.addEventListener('click', (event) => {
+    if (event.isTrusted && !(event.target instanceof Element && event.target.closest('[data-home-sound]'))) start()
+  }, { capture: true, signal })
+  window.addEventListener('keydown', (event) => {
+    if (!event.isTrusted || event.metaKey || event.ctrlKey || event.altKey) return
+    if (event.code === 'KeyM') {
+      if (!event.repeat) toggle()
+    } else {
+      start()
+    }
   }, { signal })
   document.addEventListener('visibilitychange', sync, { signal })
   signal.addEventListener('abort', () => {
+    cancelAnimationFrame(frame)
+    cancelAnimationFrame(ambienceFrame)
     window.clearInterval(timer)
-    void context?.close()
+    void context?.close().catch(() => {})
     context = undefined
     effect = undefined
     around = undefined
   }, { once: true })
 
   return {
+    toggle,
     play(name: Effect) {
-      if (context && !muted) effect?.(name, context.currentTime + 0.01)
+      if (!context || muted) return
+      if (!effect) pendingEffect = { name, at: performance.now() }
+      else if (context.state === 'running') effect(name, context.currentTime + 0.01)
     },
     hear(heard: Heard) {
+      lastHeard = heard
       around?.(heard)
     },
   }

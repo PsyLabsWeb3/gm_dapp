@@ -1,7 +1,7 @@
 // The city is green: tufts of grass over every open lawn and palms among the outer buildings.
 import * as T from 'three'
 import { touches, type Solid } from './clearance'
-import { palm, random, scatter } from './coast'
+import { palm, random, scatterSectors } from './coast'
 import { paved, plaza, walkable, wild, type Box } from './world'
 
 type Maps = (surface: 'bark' | 'leaf') => T.MeshStandardMaterialParameters
@@ -37,7 +37,7 @@ function crowded(matrix: T.Matrix4, solids: readonly Solid[]) {
 
 // `obstacles` holds what is already built; the palms add their trunks to it.
 // `solids` are the buildings and walls that no leaf may run through.
-export function lawn(scene: T.Scene, maps: Maps, obstacles: Box[], solids: readonly Solid[]) {
+export function lawn(scene: T.Scene, maps: Maps, obstacles: Box[], solids: readonly Solid[], mobile: boolean) {
   const rand = random(523)
   const object = new T.Object3D()
   const place = (x: number, z: number, size: number) => {
@@ -65,9 +65,10 @@ export function lawn(scene: T.Scene, maps: Maps, obstacles: Box[], solids: reado
   }
   obstacles.push(...trunks)
   const shapes = palm()
-  scatter(scene, shapes.trunk, new T.MeshStandardMaterial({ ...maps('bark'), color: 0xc9a478 }), palms)
-  scatter(scene, shapes.crown, new T.MeshStandardMaterial({ ...maps('leaf'), color: 0x74b85c, side: T.DoubleSide, flatShading: true }), palms)
-  scatter(scene, shapes.nuts, new T.MeshStandardMaterial({ color: 0x6b5526, roughness: 0.9 }), palms)
+  const distant = mobile ? palm(true) : undefined
+  scatterSectors(scene, shapes.trunk, new T.MeshStandardMaterial({ ...maps('bark'), color: 0xc9a478 }), palms, distant ? { distance: 22, distantGeometry: distant.trunk } : {})
+  scatterSectors(scene, shapes.crown, new T.MeshStandardMaterial({ ...maps('leaf'), color: 0x74b85c, side: T.DoubleSide, flatShading: true }), palms, distant ? { distance: 22, distantGeometry: distant.crown } : {})
+  scatterSectors(scene, shapes.nuts, new T.MeshStandardMaterial({ color: 0x6b5526, roughness: 0.9 }), palms, distant ? { distance: 22, distantGeometry: distant.nuts } : {})
 
   const tufts: T.Matrix4[] = []
   for (let i = 0; i < 16000 && tufts.length < 9000; i++) {
@@ -77,5 +78,10 @@ export function lawn(scene: T.Scene, maps: Maps, obstacles: Box[], solids: reado
     tufts.push(place(x, z, 0.7 + rand() * 0.8))
   }
   const blades = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 1 })
-  scatter(scene, tuft(), blades, tufts, [0x5f9a3a, 0x77ad45, 0x4c8a40, 0x8ab552])
+  // Subsample after placement so the seeded layout and palm collisions stay stable.
+  const visibleTufts = mobile ? tufts.filter((_, index) => index % 2 === 0) : tufts
+  scatterSectors(scene, tuft(), blades, visibleTufts, {
+    tints: [0x5f9a3a, 0x77ad45, 0x4c8a40, 0x8ab552],
+    distance: mobile ? 28 : 60,
+  })
 }

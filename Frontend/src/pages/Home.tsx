@@ -160,6 +160,8 @@ export function Home() {
   const dialog = useRef<HTMLDialogElement>(null)
   const explorer = useRef<Explorer | null>(null)
   const open = useRef<(id: number) => void>(() => {})
+  const soundToggle = useRef<() => void>(() => {})
+  const [soundActive, setSoundActive] = useState(false)
   const play = useRef<(effect: Effect) => void>(() => {})
   const [stage, setStage] = useState<'loading' | 'ready' | 'error'>('loading')
   const [near, setNear] = useState(0)
@@ -177,7 +179,8 @@ export function Home() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const sound = music(controller.signal)
+    const sound = music(controller.signal, setSoundActive)
+    soundToggle.current = sound.toggle
     play.current = sound.play
     void explore({
       canvas: canvas.current!,
@@ -257,6 +260,10 @@ export function Home() {
 
       {stage === 'ready' && (
         <>
+          <button className="gm-sound" type="button" data-home-sound aria-pressed={soundActive}
+            aria-label="Sound" onClick={() => soundToggle.current()}>
+            {soundActive ? 'Sound on' : 'Sound off'}
+          </button>
           {hint && (
             <button
               className="gm-prompt"
