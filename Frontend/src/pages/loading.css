@@ -1,0 +1,58 @@
+/* Loading screen: the blood-red dusk of the world, deep into the night. It loads before the city does. */
+.gm-loading {
+  --gm-fret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='18'%3E%3Cpath d='M0 12h6V6h6V0h12v12h-6V6h-6v6h-6v6H0z'/%3E%3C/svg%3E");
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 26px;
+  background: linear-gradient(#030106 0%, #11010b 40%, #31030c 72%, #66180b 100%);
+  color: #f4d994;
+  transition: opacity 0.9s ease, visibility 0.9s;
+}
+
+.gm-loading-done {
+  opacity: 0;
+  visibility: hidden;
+  /* A tap while it fades must reach the world. */
+  pointer-events: none;
+}
+
+.gm-loading img {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  animation: gm-ember 1.8s ease-in-out infinite;
+}
+
+/* Stepped fret that keeps running while the city loads. */
+.gm-loading-band {
+  width: 224px;
+  height: 18px;
+  background: #f4d994;
+  clip-path: inset(0);
+  mask: var(--gm-fret) repeat-x;
+  animation: gm-fret 1s linear infinite;
+}
+
+@keyframes gm-ember {
+  0%, 100% { box-shadow: 0 0 24px 4px rgb(255 120 30 / 0.45); }
+  50% { box-shadow: 0 0 60px 18px rgb(255 120 30 / 0.85); transform: scale(1.04); }
+}
+
+@keyframes gm-fret {
+  to { mask-position: 32px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-loading img, .gm-loading-band { animation: none; }
+}
+
+.gm-unavailable { font-family: 'Almendra', serif; font-size: 18px; }
+.gm-unavailable p { margin: 0; }
+.gm-unavailable img { animation: none; }
+.gm-unavailable nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; max-width: 90vw; }
+.gm-unavailable button, .gm-unavailable a { border: 0; background: none; padding: 6px 2px; color: #f4d994; font: inherit; text-decoration: underline; cursor: pointer; }
+.gm-unavailable a:hover { color: #fff3cf; }

@@ -1,102 +1,298 @@
-/**
- * Home Page - Welcome screen matching Mint page styles
- */
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { explore } from '../home/explore'
+import type { Effect } from '../home/effects'
+import { music } from '../home/music'
+import { zones, type Zone } from '../home/world'
+import './home.css'
+import { Loading, Unavailable } from './Loading'
+
+type Explorer = Awaited<ReturnType<typeof explore>>
+const pieces = [
+  ['kukulcan', 'Kukulkan Warrior'],
+  ['arma', 'Obsidian Blade'],
+  ['martillo', 'War Hammer'],
+  ['icono', 'Maguey Shield'],
+] as const
+
+const bottles = [
+  ['joven', 'Joven'],
+  ['colibri', 'Colibrí'],
+  ['lagartija', 'Green Lizard'],
+  ['reposado', 'Reposado'],
+  ['pintada', 'Hand Painted'],
+  ['espadin', 'Espadín & Tepeztate'],
+  ['violeta', 'Violet Edition'],
+] as const
+
+function Pending({ items }: { items: string[] }) {
+  return (
+    <dl className="gm-data">
+      {items.map((item) => <div key={item}><dt>{item}</dt><dd>Coming soon</dd></div>)}
+    </dl>
+  )
+}
+
+// The thumb stick of touch screens: the further it is pushed, the faster the visitor walks.
+function Stick({ onSteer }: { onSteer(sideways: number, straight: number): void }) {
+  const knob = useRef<HTMLSpanElement>(null)
+  function push(event: PointerEvent<HTMLDivElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const base = event.currentTarget.getBoundingClientRect()
+    const reach = base.width / 2
+    const x = (event.clientX - base.left - reach) / reach
+    const y = (event.clientY - base.top - reach) / reach
+    const length = Math.hypot(x, y)
+    const scale = 1 / Math.max(1, length)
+    knob.current!.style.transform = `translate(${x * scale * reach * 0.55}px, ${y * scale * reach * 0.55}px)`
+    // A thumb resting near the middle does not walk.
+    if (length < 0.15) onSteer(0, 0)
+    else onSteer(x * scale, -y * scale)
+  }
+  return (
+    <div
+      className="gm-stick"
+      role="application"
+      aria-label="Movement stick"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        push(event)
+      }}
+      onPointerMove={push}
+      onLostPointerCapture={() => {
+        knob.current!.style.transform = ''
+        onSteer(0, 0)
+      }}
+    >
+      <span ref={knob} />
+    </div>
+  )
+}
+
+// UI only: the wallet and the contract are not connected yet.
+function Mint() {
+  const [piece, setPiece] = useState<string>(pieces[0][0])
+  const [amount, setAmount] = useState(1)
+  return (
+    <>
+      <p>Choose the piece you want to forge.</p>
+      <div className="gm-pieces" role="radiogroup" aria-label="Piece">
+        {pieces.map(([id, name]) => (
+          <label key={id} className="gm-piece">
+            <input type="radio" name="piece" value={id} checked={piece === id} onChange={() => setPiece(id)} />
+            <img src={'/game/home/nft/' + id + '.webp'} alt="" />
+            <span>{name}</span>
+          </label>
+        ))}
+      </div>
+      <div className="gm-amount">
+        <span>Quantity</span>
+        <button onClick={() => setAmount(Math.max(1, amount - 1))} aria-label="Remove one">−</button>
+        <output>{amount}</output>
+        <button onClick={() => setAmount(Math.min(10, amount + 1))} aria-label="Add one">+</button>
+      </div>
+      <Pending items={['Price', 'Supply']} />
+      <button className="gm-button gm-primary" disabled>Mint coming soon</button>
+    </>
+  )
+}
+
+function ZoneContent({ zone }: { zone: Zone }) {
+  const location = useLocation()
+  if (zone.slug === 'map') return (
+    <>
+      <p>The city of Guerrero Maya. Follow the white roads or travel from here.</p>
+      <ul className="gm-places">
+        {zones.filter((item) => item.slug !== 'map').map((item) => (
+          <li key={item.id}><Link to={'/' + item.slug} replace state={location.state}><strong>{item.label}</strong><span>{item.place}</span></Link></li>
+        ))}
+      </ul>
+    </>
+  )
+  if (zone.slug === 'game') return (
+    <>
+      <p>Explore the temple, light the torches and find the hidden bottles. Open the portal to roam the jungle and uncover its chests.</p>
+      <Link className="gm-button gm-primary" to="/jugar/kukulcan">Play Kukulcán <span aria-hidden="true">↗</span></Link>
+    </>
+  )
+  if (zone.slug === 'tokenomics') return (
+    <>
+      <p>$MZCAL is the currency of the Guerrero Maya world.</p>
+      <Pending items={['Utility', 'Distribution', 'Emissions', 'Unlocks']} />
+    </>
+  )
+  if (zone.slug === 'mint') return <Mint />
+  if (zone.slug === 'mezcal') return (
+    <>
+      <p>From the maguey field to the bottle. Inspired by the agave drinks of Maya tradition.</p>
+      <ul className="gm-pieces">
+        {bottles.map(([id, name]) => (
+          <li key={id} className="gm-piece">
+            <img src={'/game/kukulcan/detail/' + id + '.webp'} alt="" loading="lazy" />
+            <span>{name}</span>
+          </li>
+        ))}
+      </ul>
+      <Pending items={['Maguey', 'Process', 'Formats']} />
+      <p className="gm-note">18+ only. Drink responsibly.</p>
+    </>
+  )
+  return (
+    <>
+      <p>Browse the designs of the Guerrero Maya collection.</p>
+      <ul className="gm-pieces">
+        {pieces.map(([id, name]) => (
+          <li key={id} className="gm-piece">
+            <img src={'/game/home/nft/' + id + '.webp'} alt="" loading="lazy" />
+            <span>{name}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
 
 export function Home() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const zone = zones.find((item) => item.slug === location.pathname.split('/')[1])
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const explorer = useRef<Explorer | null>(null)
+  const open = useRef<(id: number) => void>(() => {})
+  const play = useRef<(effect: Effect) => void>(() => {})
+  const [stage, setStage] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [near, setNear] = useState(0)
+  const [locked, setLocked] = useState(false)
+  // The last zone stays drawn while its stela sinks back into the ground.
+  const [shown, setShown] = useState(zone)
+  if (zone && zone !== shown) setShown(zone)
+
+  useEffect(() => {
+    open.current = (id) => {
+      const target = zones.find((item) => item.id === id)
+      if (target) void navigate('/' + target.slug, { state: { fromWorld: true } })
+    }
+  }, [navigate])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const sound = music(controller.signal)
+    play.current = sound.play
+    void explore({
+      canvas: canvas.current!,
+      signal: controller.signal,
+      onNear: setNear,
+      onArrive: () => sound.play('near'),
+      onHear: sound.hear,
+      onStep: (paved) => sound.play(paved ? 'stone' : 'earth'),
+      onOpen: (id) => open.current(id),
+      onLock: setLocked,
+    }).then((instance) => {
+      if (!controller.signal.aborted) {
+        explorer.current = instance
+        setStage('ready')
+      }
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        console.error('Could not initialize Guerrero Maya world', error)
+        setStage('error')
+      }
+    })
+    return () => {
+      controller.abort()
+      explorer.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const panel = dialog.current!
+    explorer.current?.pause(!!zone)
+    panel.classList.toggle('gm-closing', !zone && panel.open)
+    if (zone) {
+      explorer.current?.teleport(zone.id)
+      if (!panel.open) {
+        panel.showModal()
+        play.current('open')
+      }
+      return
+    }
+    if (!panel.open) return
+    play.current('close')
+    // Close once the stone has finished moving; at once if motion is reduced.
+    let reopened = false
+    void Promise.allSettled(panel.getAnimations().map((animation) => animation.finished)).then(() => {
+      if (reopened) return
+      panel.classList.remove('gm-closing')
+      panel.close()
+    })
+    return () => { reopened = true }
+  }, [zone, stage])
+
+  // Asked for only once: × and Esc can both arrive before the address has changed.
+  const leaving = useRef(false)
+  useEffect(() => { leaving.current = false }, [location.key])
+
+  // Opened from the world, closing goes back to it, so that Back does not pile up entries.
+  function closePanel() {
+    if (leaving.current) return
+    leaving.current = true
+    if (location.state?.fromWorld) void navigate(-1)
+    else void navigate('/', { replace: true })
+  }
+
+  const hint = zones.find((item) => item.id === near)
+
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center px-4 md:px-8 py-6">
-      <div className="w-full flex flex-col gap-6" style={{ maxWidth: '1100px' }}>
-        {/* Welcome Card */}
-        <div
-          className="rounded-3xl p-6 relative overflow-hidden"
-          style={{
-            background: 'linear-gradient(180deg, #0C0C0C 0%, #181818 100%)',
-            border: '3px solid transparent',
-            backgroundClip: 'padding-box',
-          }}
-        >
-          {/* Gradient border effect */}
-          <div
-            className="absolute inset-0 rounded-3xl -z-10"
-            style={{
-              background: 'linear-gradient(180deg, #F9B064 0%, rgba(147, 104, 59, 0.27) 100%)',
-              padding: '3px',
-              WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-              WebkitMaskComposite: 'xor',
-              maskComposite: 'exclude',
-            }}
-          />
+    <main className="gm-world">
+      <canvas ref={canvas} tabIndex={0} aria-label="Guerrero Maya city. WASD to move, E to interact, M to mute." />
+      {stage !== 'error' && <Loading done={stage === 'ready'} />}
+      {stage === 'error' && (
+        <Unavailable>
+          <nav aria-label="Zones">
+            {zones.filter((item) => item.slug !== 'map').map((item) => <Link key={item.id} to={'/' + item.slug}>{item.label}</Link>)}
+          </nav>
+        </Unavailable>
+      )}
 
-          {/* Floating particles effect */}
-          <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            {[...Array(6)].map((_, i) => (
-              <div
-                key={i}
-                className="absolute w-1 h-1 rounded-full"
-                style={{
-                  background: '#F9B064',
-                  boxShadow: '0 0 6px #F9B064',
-                  left: `${15 + (i * 15)}%`,
-                  top: `${20 + (i * 10)}%`,
-                  animation: `float ${3 + i * 0.5}s ease-in-out infinite`,
-                  animationDelay: `${i * 0.3}s`,
-                  opacity: 0.6,
-                }}
-              />
-            ))}
+      {stage === 'ready' && (
+        <>
+          {hint && (
+            <button
+              className="gm-prompt"
+              onClick={() => explorer.current?.interact()}
+              // A second finger makes no click: without this, E would not answer while the stick is held.
+              onPointerDown={(event) => { if (!event.isPrimary) explorer.current?.interact() }}
+            >
+              <kbd>E</kbd> <span>{hint.slug === 'game' ? 'Enter the game' : hint.place}</span>
+            </button>
+          )}
+          {!locked && !zone && <p className="gm-status gm-enter">Click to enter · Esc to leave</p>}
+          <Stick onSteer={(sideways, straight) => explorer.current?.steer(sideways, straight)} />
+        </>
+      )}
+
+      <dialog
+        ref={dialog}
+        className="gm-panel"
+        aria-labelledby="gm-panel-title"
+        onCancel={(event) => { event.preventDefault(); closePanel() }}
+        // The browser may close it on its own (Esc before any click): the address has to follow.
+        onClose={() => { if (zone && !dialog.current?.open) closePanel() }}
+        onClick={(event) => {
+          // The close button is left out: closing has its own sound.
+          if ((event.target as Element).closest('a, input, button:not(.gm-close)')) play.current('tap')
+        }}
+      >
+        {shown && <>
+          <button className="gm-close" onClick={closePanel} aria-label="Back to the world">×</button>
+          <div className="gm-face" key={shown.id}>
+            <p className="gm-eyebrow">{shown.place}</p>
+            <h2 id="gm-panel-title">{shown.label}</h2>
+            <ZoneContent zone={shown} />
           </div>
-
-          <div className="relative z-10 text-center py-12">
-            {/* Title */}
-            <h1
-              style={{
-                color: '#F9B064',
-                fontFamily: "'Cinzel Decorative', serif",
-                fontSize: 'clamp(32px, 5vw, 48px)',
-                fontWeight: 700,
-                marginBottom: '24px',
-                textTransform: 'uppercase',
-                letterSpacing: '4px',
-              }}
-            >
-              Welcome to $MZCAL
-            </h1>
-
-            {/* Subtitle */}
-            <p
-              style={{
-                color: 'rgba(255, 255, 255, 0.60)',
-                fontFamily: "'Cinzel Decorative', serif",
-                fontSize: 'clamp(16px, 2.5vw, 22px)',
-                fontWeight: 400,
-                marginBottom: '32px',
-              }}
-            >
-              The spirits await your arrival
-            </p>
-
-            {/* Connect prompt */}
-            <p
-              style={{
-                color: '#F9B064',
-                fontFamily: 'Lato, sans-serif',
-                fontStyle: 'italic',
-                fontSize: '18px',
-              }}
-            >
-              Connect your wallet to begin your journey
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Float animation keyframes */}
-      <style>{`
-                @keyframes float {
-                    0%, 100% { transform: translateY(0) scale(1); opacity: 0.6; }
-                    50% { transform: translateY(-10px) scale(1.2); opacity: 1; }
-                }
-            `}</style>
-    </div>
+        </>}
+      </dialog>
+    </main>
   )
 }

@@ -1,0 +1,431 @@
+.gm-world {
+  --gm-gold: #ffda91;
+  --gm-jade: #a0dac1;
+  --gm-text: #fff6df;
+  --gm-edge: #ffda914d;
+  --gm-forest: #092427;
+  --gm-gutter: clamp(22px, 5vw, 80px);
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--gm-text);
+  background: var(--gm-forest);
+  font: 400 17px/1.45 'Almendra', Georgia, serif;
+}
+
+.gm-world > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gm-world > canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.gm-world > canvas:focus { outline: none; }
+
+.gm-world a,
+.gm-world button { color: inherit; }
+
+.gm-world a:focus-visible,
+.gm-world button:focus-visible {
+  outline: 2px solid var(--gm-gold);
+  outline-offset: 4px;
+}
+
+.gm-status {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  white-space: nowrap;
+  text-shadow: 0 1px 8px #000;
+}
+
+.gm-enter {
+  pointer-events: none;
+  font-size: 15px;
+}
+
+@media (pointer: coarse) {
+  .gm-enter { display: none; }
+}
+
+/* The E prompt and the panels are carved from the same materials as the city: stucco, masonry and jade. */
+.gm-world {
+  --gm-cream: #d9c9a6;
+  --gm-clay: #a96c48;
+  --gm-ink: #3a1c10;
+  --gm-umber: #4a1f12;
+  --gm-turquoise: #2b8fa5;
+  --gm-deep-jade: #12505c;
+  --gm-carved: 'Caesar Dressing', Georgia, serif;
+  --gm-sub: 'Almendra SC', 'Almendra', Georgia, serif;
+  --gm-stucco: url('/game/home/tex/stucco_color.webp');
+  --gm-masonry: url('/game/home/tex/masonry_color.webp');
+  --gm-metal: url('/game/home/tex/metal_color.webp');
+}
+
+.gm-world .gm-prompt {
+  position: absolute;
+  bottom: 16vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 18px 7px 9px;
+  border: 3px solid var(--gm-clay);
+  border-radius: 4px;
+  background: var(--gm-stucco) 0 0 / 220px, var(--gm-cream);
+  background-blend-mode: multiply;
+  color: var(--gm-ink);
+  box-shadow: 0 4px 0 var(--gm-umber), 0 10px 24px #0008;
+  font: 400 19px/1.2 var(--gm-carved);
+  white-space: nowrap;
+}
+
+.gm-world kbd {
+  min-width: 30px;
+  padding: 3px 6px;
+  border: 2px solid var(--gm-deep-jade);
+  border-radius: 3px;
+  background: var(--gm-turquoise);
+  color: var(--gm-text);
+  box-shadow: 0 3px 0 var(--gm-deep-jade);
+  font: 700 14px/1.3 system-ui, sans-serif;
+  text-align: center;
+}
+
+.gm-stick { display: none; }
+
+/* The carved font is drawn in capitals, as on the signs of the city. */
+.gm-prompt, .gm-panel h2, .gm-button, .gm-places strong {
+  text-transform: uppercase;
+}
+
+/* Stela with stepped corners and a masonry frame. */
+.gm-world .gm-panel {
+  --step: 10px;
+  position: fixed;
+  inset: 0;
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100dvh - 36px);
+  margin: auto;
+  padding: 14px;
+  overflow: hidden;
+  border: 0;
+  background: var(--gm-masonry) 0 0 / 190px, var(--gm-clay);
+  background-blend-mode: multiply;
+  color: var(--gm-ink);
+  clip-path: polygon(
+    0 calc(var(--step) * 2), var(--step) calc(var(--step) * 2), var(--step) var(--step), calc(var(--step) * 2) var(--step), calc(var(--step) * 2) 0,
+    calc(100% - var(--step) * 2) 0, calc(100% - var(--step) * 2) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) calc(var(--step) * 2), 100% calc(var(--step) * 2),
+    100% calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step) * 2) calc(100% - var(--step)), calc(100% - var(--step) * 2) 100%,
+    calc(var(--step) * 2) 100%, calc(var(--step) * 2) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--step) * 2), 0 calc(100% - var(--step) * 2)
+  );
+}
+
+.gm-world .gm-panel[open] {
+  display: flex;
+  flex-direction: column;
+  animation: gm-rise 0.3s ease-out;
+}
+
+.gm-world .gm-panel[open].gm-closing { animation: gm-sink 0.22s ease-in forwards; }
+.gm-panel[open].gm-closing::backdrop { animation: gm-nightfall 0.22s ease-in reverse forwards; }
+
+/* Same blood-red dusk as the sky. */
+.gm-panel::backdrop {
+  background: linear-gradient(#10030fd9, #3a041cbf 45%, #8f0d1899 80%, #e2461a80);
+  backdrop-filter: blur(4px);
+}
+
+.gm-panel[open]::backdrop { animation: gm-nightfall 0.3s ease-out; }
+
+.gm-face {
+  min-height: 0;
+  padding: clamp(20px, 5vw, 36px);
+  overflow-y: auto;
+  background: var(--gm-stucco) 0 0 / 420px, var(--gm-cream);
+  background-blend-mode: multiply;
+  box-shadow: inset 0 0 0 3px #69442e, inset 0 0 44px #69442e73;
+}
+
+.gm-world .gm-panel a:focus-visible,
+.gm-world .gm-panel button:focus-visible {
+  outline: 3px solid var(--gm-umber);
+  outline-offset: 2px;
+}
+
+.gm-eyebrow {
+  margin: 0 0 6px;
+  color: var(--gm-deep-jade);
+  font: 400 17px/1.3 var(--gm-sub);
+  text-align: center;
+  letter-spacing: 0.14em;
+}
+
+.gm-panel h2 {
+  margin: 0 0 18px;
+  color: var(--gm-umber);
+  font: 400 clamp(36px, 8vw, 56px)/1.05 var(--gm-carved);
+  text-align: center;
+  text-shadow: 0 2px 0 #fff3d0;
+}
+
+.gm-panel p:not(.gm-eyebrow) {
+  max-width: 46ch;
+  margin: 0 auto 18px;
+  text-align: center;
+}
+
+.gm-world .gm-button {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 8px auto 5px;
+  padding: 9px 30px;
+  border: 2px solid var(--gm-deep-jade);
+  border-radius: 4px;
+  background: var(--gm-metal) 0 0 / 160px, var(--gm-turquoise);
+  background-blend-mode: multiply;
+  color: var(--gm-text);
+  box-shadow: 0 5px 0 var(--gm-deep-jade);
+  font: 400 21px/1.2 var(--gm-carved);
+  text-decoration: none;
+  text-shadow: 0 2px 0 var(--gm-deep-jade);
+}
+
+.gm-world .gm-button:hover:not(:disabled) { filter: brightness(1.15); }
+.gm-world .gm-button:active:not(:disabled) { translate: 0 3px; box-shadow: 0 2px 0 var(--gm-deep-jade); }
+
+.gm-world .gm-button:disabled {
+  border-color: #4e3a2c;
+  background-color: #837668;
+  box-shadow: 0 5px 0 #4e3a2c;
+  text-shadow: 0 2px 0 #4e3a2c;
+  cursor: default;
+}
+
+.gm-world .gm-close {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid var(--gm-cream);
+  border-radius: 3px;
+  background: var(--gm-deep-jade);
+  color: var(--gm-text);
+  font: 22px/1 system-ui, sans-serif;
+}
+
+.gm-world .gm-panel .gm-close:focus-visible { outline-color: #f4d994; }
+
+.gm-data { display: grid; margin: 0 0 16px; }
+.gm-data div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 4px;
+  border-bottom: 2px solid #69442e59;
+  box-shadow: 0 1px 0 #fff3d0;
+}
+.gm-data dt { font: 400 20px/1.3 var(--gm-sub); }
+.gm-data dd { margin: 0; color: var(--gm-deep-jade); font-weight: 700; }
+
+.gm-pieces {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
+  gap: 9px;
+}
+
+/* Dark niches, so the game's renders stand out as they do inside the buildings. */
+.gm-piece {
+  display: grid;
+  grid-template-rows: 88px auto;
+  place-items: center;
+  gap: 5px;
+  min-height: 118px;
+  padding: 7px 4px;
+  border: 3px solid var(--gm-clay);
+  border-radius: 4px;
+  background: radial-gradient(ellipse at 50% 38%, #8a4a2a, #1d0d07 78%);
+  color: var(--gm-text);
+  box-shadow: 0 3px 0 var(--gm-umber);
+  font: 400 16px/1.15 var(--gm-sub);
+  text-align: center;
+}
+
+.gm-piece img {
+  height: 88px;
+  width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 5px #000c);
+}
+
+.gm-piece input { position: absolute; opacity: 0; }
+.gm-piece:has(input) { position: relative; cursor: pointer; }
+.gm-piece:has(input:checked) { border-color: #f4d994; box-shadow: 0 0 0 3px var(--gm-turquoise); }
+.gm-piece:has(input:focus-visible) { outline: 3px solid var(--gm-umber); outline-offset: 4px; }
+
+.gm-amount { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 14px; }
+.gm-amount span { font: 400 20px/1.3 var(--gm-sub); }
+.gm-world .gm-amount button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 2px solid var(--gm-umber);
+  border-radius: 4px;
+  background: var(--gm-masonry) 0 0 / 120px, var(--gm-clay);
+  background-blend-mode: multiply;
+  color: var(--gm-text);
+  box-shadow: 0 3px 0 var(--gm-umber);
+  font: 700 18px/1 system-ui, sans-serif;
+}
+.gm-amount output { min-width: 2ch; font: 400 24px/1 var(--gm-carved); text-align: center; }
+
+.gm-places { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.gm-world .gm-places a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 2px solid var(--gm-umber);
+  border-radius: 4px;
+  background: var(--gm-masonry) 0 0 / 190px, var(--gm-clay);
+  background-blend-mode: multiply;
+  color: var(--gm-text);
+  box-shadow: 0 4px 0 var(--gm-umber);
+  text-decoration: none;
+  text-shadow: 0 2px 0 var(--gm-umber);
+}
+.gm-world .gm-places a:hover { filter: brightness(1.15); }
+.gm-places strong { font: 400 20px/1.2 var(--gm-carved); }
+.gm-places span { font-size: 15px; }
+.gm-note { color: #69442e; font-size: 15px; font-weight: 700; }
+
+/* The stela rises from the ground and sinks back into it. */
+@keyframes gm-rise {
+  from { opacity: 0; translate: 0 48px; }
+}
+
+@keyframes gm-sink {
+  to { opacity: 0; translate: 0 48px; }
+}
+
+@keyframes gm-nightfall {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-world .gm-panel[open],
+  .gm-world .gm-panel[open].gm-closing,
+  .gm-panel[open]::backdrop,
+  .gm-panel[open].gm-closing::backdrop { animation: none; }
+}
+
+/* Touch screens: the stick under the left thumb, E under the right one. */
+@media (pointer: coarse) {
+  .gm-stick {
+    position: absolute;
+    left: 24px;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    width: 120px;
+    height: 120px;
+    border: 2px solid #d9c9a673;
+    border-radius: 50%;
+    background: #09242733;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .gm-stick span {
+    width: 48px;
+    height: 48px;
+    border: 2px solid #d9c9a68c;
+    border-radius: 50%;
+    background: #2b8fa57a;
+    pointer-events: none;
+  }
+  .gm-stick:active { border-color: #d9c9a6bf; background: #09242759; }
+  .gm-world .gm-prompt {
+    left: auto;
+    right: 24px;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 18px);
+    width: 84px;
+    height: 84px;
+    justify-content: center;
+    padding: 0;
+    border: 2px solid #d9c9a68c;
+    border-radius: 50%;
+    background: #2b8fa559;
+    box-shadow: none;
+    transform: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .gm-world .gm-prompt kbd {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--gm-text);
+    text-shadow: 0 1px 8px #000;
+    font: 400 40px/1 var(--gm-carved);
+  }
+  /* The name of the place sits above the button, so E never moves. */
+  .gm-prompt span {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 14px);
+    color: var(--gm-text);
+    font-size: 16px;
+    text-shadow: 0 1px 8px #000, 0 0 3px #000;
+  }
+}
+
+/* Almendra carries subtitles and text; the carved titles answer to Caesar Dressing. */
+@font-face {
+  font-family: 'Almendra';
+  src: url('/game/home/fonts/Almendra-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Almendra';
+  src: url('/game/home/fonts/Almendra-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Almendra SC';
+  src: url('/game/home/fonts/AlmendraSC-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Caesar Dressing';
+  src: url('/game/home/fonts/CaesarDressing-Regular.ttf');
+  font-display: swap;
+}
