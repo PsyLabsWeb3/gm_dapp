@@ -72,15 +72,15 @@ function sea(scene: T.Scene) {
 }
 
 // One serrated frond, 3.5 m long, arching out along +x.
-function leaf() {
+function leaf(segments = 16) {
   const rib = (t: number) => new T.Vector3(t * 3.5, 1.1 * Math.sin(t * Math.PI * 0.85) - 1.5 * t * t, 0)
   const points: number[] = []
-  for (let i = 1; i < 16; i++) {
-    const t = i / 16
+  for (let i = 1; i < segments; i++) {
+    const t = i / segments
     const length = 0.95 * Math.sin(Math.PI * t) ** 0.5 + 0.15
     for (const side of [-1, 1]) {
       const tip = rib(t).add(new T.Vector3(0.45, -0.4 * length, side * length))
-      points.push(...rib(t - 0.035).toArray(), ...rib(t + 0.035).toArray(), ...tip.toArray())
+      points.push(...rib(t - 0.56 / segments).toArray(), ...rib(t + 0.56 / segments).toArray(), ...tip.toArray())
     }
   }
   const geometry = new T.BufferGeometry()
@@ -92,8 +92,8 @@ function leaf() {
 }
 
 // Low shrub: a rosette of small fronds.
-function shrub() {
-  const frond = leaf().scale(0.36, 0.5, 0.55)
+function shrub(segments = 16) {
+  const frond = leaf(segments).scale(0.36, 0.5, 0.55)
   const rosette = mergeGeometries(Array.from({ length: 10 }, (_, k) => frond.clone()
     .rotateZ([1, 0.65, 0.3][k % 3])
     .rotateY((k / 10) * Math.PI * 2)))
@@ -102,8 +102,8 @@ function shrub() {
 }
 
 // A craggy boulder. Corners that share a place move together, so no crack opens.
-function boulder() {
-  const geometry = new T.IcosahedronGeometry(1, 1)
+function boulder(detail = 1) {
+  const geometry = new T.IcosahedronGeometry(1, detail)
   const positions = geometry.attributes.position
   const point = new T.Vector3()
   for (let i = 0; i < positions.count; i++) {
@@ -117,34 +117,38 @@ function boulder() {
 }
 
 // A leaning coconut palm: trunk, crown of serrated fronds and its nuts, as three shared geometries.
-export function palm() {
+export function palm(simplified = false) {
   const curve = new T.CatmullRomCurve3([[0, -0.3, 0], [0.3, 2.2, 0], [0.95, 4.4, 0], [1.9, 6.3, 0]].map(([x, y, z]) => new T.Vector3(x, y, z)))
-  const trunk = new T.TubeGeometry(curve, 14, 0.26, 7)
+  const segments = simplified ? 7 : 14
+  const sides = simplified ? 5 : 7
+  const trunk = new T.TubeGeometry(curve, segments, 0.26, sides)
   const bark = trunk.attributes.position
   const point = new T.Vector3()
   for (let i = 0; i < bark.count; i++) {
-    const t = Math.floor(i / 8) / 14
+    const t = Math.floor(i / (sides + 1)) / segments
     const centre = curve.getPointAt(t)
     point.fromBufferAttribute(bark, i).sub(centre).multiplyScalar(1 - 0.45 * t).add(centre)
     bark.setXYZ(i, point.x, point.y, point.z)
   }
   trunk.computeVertexNormals()
 
-  const frond = leaf()
+  const frond = leaf(simplified ? 6 : 16)
   const top = new T.Vector3(1.9, 6.3, 0)
   const crown = mergeGeometries(Array.from({ length: 11 }, (_, k) => frond.clone()
     .rotateZ([0.5, 0.05, -0.3][k % 3])
     .rotateY((k / 11) * Math.PI * 2)
     .translate(top.x, top.y, top.z)))
   frond.dispose()
-  const nut = new T.IcosahedronGeometry(0.22, 1)
+  const nut = new T.IcosahedronGeometry(0.22, simplified ? 0 : 1)
   const nuts = mergeGeometries([0, 1, 2, 3].map((k) => nut.clone()
     .translate(top.x + Math.cos(k * 1.7) * 0.26, top.y - 0.3, top.z + Math.sin(k * 1.7) * 0.26)))
   nut.dispose()
   return { trunk, crown, nuts }
 }
 
-export function scatter(scene: T.Scene, geometry: T.BufferGeometry, material: T.Material, matrices: T.Matrix4[], tints?: number[]) {
+export function scatter(
+  parent: T.Object3D, geometry: T.BufferGeometry, material: T.Material, matrices: T.Matrix4[], tints?: number[],
+) {
   const mesh = new T.InstancedMesh(geometry, material, matrices.length)
   const color = new T.Color()
   matrices.forEach((matrix, i) => {
@@ -152,10 +156,51 @@ export function scatter(scene: T.Scene, geometry: T.BufferGeometry, material: T.
     if (tints) mesh.setColorAt(i, color.setHex(tints[i % tints.length]))
   })
   mesh.receiveShadow = true
-  scene.add(mesh)
+  parent.add(mesh)
+  return mesh
 }
 
-export function coast(scene: T.Scene, maps: Maps) {
+// Three.js culls instanced meshes as a whole. Keep their bounds local to each part of the world.
+export function scatterSectors(
+  scene: T.Scene, geometry: T.BufferGeometry, material: T.Material, matrices: T.Matrix4[],
+  options: { tints?: number[]; distance?: number; distantGeometry?: T.BufferGeometry; castShadow?: boolean } = {},
+) {
+  const cells = new Map<string, { x: number; z: number; matrices: T.Matrix4[]; tints: number[] }>()
+  const point = new T.Vector3()
+  const size = 16
+  matrices.forEach((matrix, i) => {
+    point.setFromMatrixPosition(matrix)
+    const x = Math.floor(point.x / size)
+    const z = Math.floor(point.z / size)
+    const key = x + ':' + z
+    let cell = cells.get(key)
+    if (!cell) {
+      cell = { x, z, matrices: [], tints: [] }
+      cells.set(key, cell)
+    }
+    cell.matrices.push(matrix)
+    if (options.tints) cell.tints.push(options.tints[i % options.tints.length])
+  })
+  for (const { x, z, matrices, tints } of cells.values()) {
+    const colors = tints.length ? tints : undefined
+    if (options.distance === undefined) {
+      scatter(scene, geometry, material, matrices, colors).castShadow = options.castShadow ?? false
+      continue
+    }
+    const level = new T.LOD()
+    level.position.set((x + 0.5) * size, 0, (z + 0.5) * size)
+    const local = matrices.map((matrix) => matrix.clone().setPosition(point.setFromMatrixPosition(matrix).sub(level.position)))
+    level.addLevel(scatter(level, geometry, material, local, colors), 0)
+    const distant = options.distantGeometry
+      ? scatter(level, options.distantGeometry, material, local, colors)
+      : new T.Object3D()
+    level.addLevel(distant, options.distance, 0.12)
+    distant.visible = false
+    scene.add(level)
+  }
+}
+
+export function coast(scene: T.Scene, maps: Maps, mobile: boolean) {
   const rand = random(1517)
   const object = new T.Object3D()
   function at(x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number, rz = 0) {
@@ -179,9 +224,10 @@ export function coast(scene: T.Scene, maps: Maps) {
   // A few on the edge of the bluff frame the view, keeping the lookout open.
   for (const z of [-50, -22, -13, 25, 38, 47]) plant(cliffEdge(z) - 0.4, z, 0.7 + rand() * 0.25)
   const shapes = palm()
-  scatter(scene, shapes.trunk, new T.MeshStandardMaterial({ ...maps('bark'), color: 0xc9a478 }), palms)
-  scatter(scene, shapes.crown, new T.MeshStandardMaterial({ ...maps('leaf'), color: 0x74b85c, side: T.DoubleSide, flatShading: true }), palms)
-  scatter(scene, shapes.nuts, new T.MeshStandardMaterial({ color: 0x6b5526, roughness: 0.9 }), palms)
+  const distant = mobile ? palm(true) : undefined
+  scatterSectors(scene, shapes.trunk, new T.MeshStandardMaterial({ ...maps('bark'), color: 0xc9a478 }), palms, distant ? { distance: 22, distantGeometry: distant.trunk } : {})
+  scatterSectors(scene, shapes.crown, new T.MeshStandardMaterial({ ...maps('leaf'), color: 0x74b85c, side: T.DoubleSide, flatShading: true }), palms, distant ? { distance: 22, distantGeometry: distant.crown } : {})
+  scatterSectors(scene, shapes.nuts, new T.MeshStandardMaterial({ color: 0x6b5526, roughness: 0.9 }), palms, distant ? { distance: 22, distantGeometry: distant.nuts } : {})
 
   const rocks: T.Matrix4[] = []
   for (let i = 0; i < 900; i++) {
@@ -203,7 +249,7 @@ export function coast(scene: T.Scene, maps: Maps) {
     rocks.push(at(cliffEdge(z) + shore + rand() * 6 - 1, seaLevel - size * 0.15, z, size, size * 0.6, size, rand() * 6))
   }
   const limestone = new T.MeshStandardMaterial({ ...maps('stucco'), flatShading: true })
-  scatter(scene, boulder(), limestone, rocks, [0xc3b797, 0x958e78, 0xd3c9ac])
+  scatterSectors(scene, boulder(), limestone, rocks, { tints: [0xc3b797, 0x958e78, 0xd3c9ac], ...(mobile ? { distance: 30, distantGeometry: boulder(0) } : {}) })
 
   const bushes: T.Matrix4[] = []
   for (let i = 0; i < 900; i++) {
@@ -214,7 +260,11 @@ export function coast(scene: T.Scene, maps: Maps) {
     bushes.push(at(x, terrain(x, z) + 0.1, z, size, size, size, rand() * 6))
   }
   const leaves = new T.MeshStandardMaterial({ ...maps('leaf'), side: T.DoubleSide, flatShading: true })
-  scatter(scene, shrub(), leaves, bushes, [0x6fb060, 0x8fc06a, 0x4a8f66, 0xa8c062])
+  scatterSectors(scene, shrub(mobile ? 10 : 16), leaves, bushes, {
+    tints: [0x6fb060, 0x8fc06a, 0x4a8f66, 0xa8c062],
+    distance: mobile ? 24 : 48,
+    distantGeometry: shrub(6),
+  })
 
   // Low dry-stone parapet: the visitor stops here and looks down.
   const stones: T.Matrix4[] = []
@@ -230,7 +280,7 @@ export function coast(scene: T.Scene, maps: Maps) {
   }
   for (let z = balcony.minZ + 0.9; z < balcony.maxZ - 0.5; z += 0.72) block(balcony.maxX - 0.3, z)
   const pale = new T.MeshStandardMaterial({ ...maps('stucco'), color: 0xcfc3a3 })
-  scatter(scene, new T.BoxGeometry(1, 1, 1), pale, stones)
+  scatterSectors(scene, new T.BoxGeometry(1, 1, 1), pale, stones)
   const deck = new T.Mesh(new T.BoxGeometry(balcony.maxX - balcony.minX, 0.9, balcony.maxZ - balcony.minZ), pale)
   deck.position.set((balcony.minX + balcony.maxX) / 2, -0.45, (balcony.minZ + balcony.maxZ) / 2)
   deck.receiveShadow = true

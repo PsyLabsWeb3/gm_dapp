@@ -4,11 +4,12 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { size, trail } from '../game/scene/generation'
 import { plantNursery } from '../game/scene/grove'
 import { touches, type Solid } from './clearance'
-import { coast } from './coast'
+import { coast, scatterSectors } from './coast'
 import { emblem } from './emblem'
 import { lawn } from './lawn'
 import type { Spot } from './places'
 import { ruin } from './ruin'
+import cloudTexture from './assets/sky-clouds.png'
 import { balcony, braziers, buildings, signSpots, cliffEdge, footprint, height, parapet, paved, plaza, terrain, wild, zones, type Box, gateway, dateStela, rampart, roads, shore } from './world'
 import { mayaDate } from './lore'
 
@@ -24,6 +25,11 @@ export function release(root: T.Object3D) {
       resources.add(material)
       for (const value of Object.values(material)) {
         if (value instanceof T.Texture) resources.add(value)
+      }
+      if (material instanceof T.ShaderMaterial) {
+        for (const { value } of Object.values(material.uniforms)) {
+          if (value instanceof T.Texture) resources.add(value)
+        }
       }
     }
   })
@@ -49,7 +55,7 @@ const weathered: Record<string, number> = { red: 0xf4efe0, red_dark: 0xb9b5a6, s
 
 const loadedTextures = new T.TextureLoader()
 
-function textures() {
+function textures(mobile: boolean) {
   const cache = new Map<string, T.MeshStandardMaterialParameters>()
   return (surface: Surface) => {
     let maps = cache.get(surface)
@@ -57,11 +63,17 @@ function textures() {
       const load = (kind: string) => {
         const texture = loadedTextures.load('/game/home/tex/' + surface + '_' + kind + '.webp')
         texture.wrapS = texture.wrapT = T.RepeatWrapping
-        texture.anisotropy = 8
+        texture.anisotropy = mobile ? 4 : 8
         if (kind === 'color') texture.colorSpace = T.SRGBColorSpace
         return texture
       }
-      maps = surface === 'ruin' ? ruin() : { map: load('color'), normalMap: load('normal'), roughnessMap: load('rough'), roughness: 1 }
+      // Small leaves and bark keep their color detail without extra PBR texture reads on mobile.
+      const simple = mobile && (surface === 'leaf' || surface === 'bark')
+      maps = surface === 'ruin' ? ruin(mobile ? 4 : 8) : {
+        map: load('color'),
+        ...(simple ? {} : { normalMap: load('normal'), roughnessMap: load('rough') }),
+        roughness: 1,
+      }
       cache.set(surface, maps)
     }
     return maps
@@ -95,30 +107,22 @@ function finishModel(model: T.Object3D, maps: ReturnType<typeof textures>, done:
 // Nightfall after a blood-red sunset: the sun half gone and the last crimson along the horizon.
 const sunset = new T.Vector3(-0.58, 0.05, -0.81).normalize()
 
-function sky(scene: T.Scene) {
+function sky(scene: T.Scene, mobile: boolean) {
   scene.fog = new T.FogExp2(0x170818, 0.0115)
+  const clouds = loadedTextures.load(cloudTexture)
+  clouds.wrapS = T.RepeatWrapping
   const dome = new T.Mesh(
     new T.SphereGeometry(150, 48, 32),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { sunDirection: { value: sunset } },
+      uniforms: { sunDirection: { value: sunset }, clouds: { value: clouds } },
       vertexShader:
         'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: `uniform vec3 sunDirection;
+        uniform sampler2D clouds;
         varying vec3 v;
-        // No sine of large numbers: that loses precision on some GPUs and cuts the clouds along straight lines.
-        float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
-        float noise(vec3 p){
-          vec3 i=floor(p), f=fract(p);
-          f=f*f*(3.-2.*f);
-          return mix(
-            mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-            mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),
-            f.z);
-        }
-        float clouds(vec3 p){return .55*noise(p)+.3*noise(p*2.3)+.15*noise(p*5.1);}
         void main(){
           vec3 d=normalize(v);
           float h=max(0.,d.y);
@@ -130,10 +134,10 @@ function sky(scene: T.Scene) {
           float facing=max(0.,dot(d,sunDirection));
           col+=vec3(1.,.13,.02)*(.14*pow(facing,8.)+.3*pow(facing,50.));
           col+=vec3(.95,.15,.05)*smoothstep(.9962,.9972,facing);
-          // Sampled on a cylinder around the viewer, so the clouds close on themselves without a cut.
-          vec2 around=normalize(d.xz+1e-5)*3.;
-          vec3 p=vec3(around.x,d.y*22.,around.y);
-          float band=smoothstep(.5,.78,clouds(p))*smoothstep(.02,.09,h)*(1.-smoothstep(.3,.55,h));
+          // The cloud noise is baked on a cylinder around the viewer.
+          float azimuth=atan(d.z,d.x)*0.159154943+0.5;
+          float cloud=texture2D(clouds,vec2(azimuth,h/0.55)).r;
+          float band=smoothstep(.5,.78,cloud)*smoothstep(.02,.09,h)*(1.-smoothstep(.3,.55,h));
           col=mix(col,mix(vec3(.013,.002,.018),vec3(.24,.026,.03),pow(facing,3.)),band*.85);
           gl_FragColor=vec4(col,1.);
           #include <tonemapping_fragment>
@@ -156,7 +160,7 @@ function sky(scene: T.Scene) {
   sun.target.position.set(0, 0, 0)
   sun.castShadow = true
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 45, bottom: -45, near: 1, far: 220 })
-  sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 2048 : 4096)
+  sun.shadow.mapSize.setScalar(mobile ? 1024 : 4096)
   sun.shadow.normalBias = 0.05
   sun.shadow.bias = -0.0004
   const fill = new T.DirectionalLight(0x465ab8, 0.36)
@@ -167,8 +171,9 @@ function sky(scene: T.Scene) {
   scene.add(sun, sun.target, fill, tide, new T.HemisphereLight(0x575090, 0x0b0716, 0.45))
 }
 
-function ground(scene: T.Scene, maps: ReturnType<typeof textures>) {
-  const geometry = new T.PlaneGeometry(220, 220, 220, 220)
+function ground(scene: T.Scene, maps: ReturnType<typeof textures>, mobile: boolean) {
+  const divisions = mobile ? 64 : 220
+  const geometry = new T.PlaneGeometry(220, 220, divisions, divisions)
   geometry.rotateX(-Math.PI / 2)
   const positions = geometry.attributes.position
   // Lawn in the city and a darker floor under the jungle.
@@ -210,13 +215,14 @@ function causeways(scene: T.Scene, maps: ReturnType<typeof textures>) {
   const stone = new T.MeshStandardMaterial({ ...maps('masonry'), color: 0xc9c4a0 })
   const edge = new T.MeshStandardMaterial({ ...maps('metal'), color: 0x35abc4, metalness: 0.1, roughnessMap: null })
   const slab = new T.BoxGeometry(1, 1, 1)
-  function lay(material: T.Material, x: number, y: number, z: number, width: number, length: number, turn: number) {
-    const mesh = new T.Mesh(slab, material)
-    mesh.position.set(x, y, z)
-    mesh.scale.set(width, 0.08, length)
-    mesh.rotation.y = turn
-    mesh.receiveShadow = true
-    scene.add(mesh)
+  const tilesByMaterial = new Map([[stone, [] as T.Matrix4[]], [edge, [] as T.Matrix4[]]])
+  const tile = new T.Object3D()
+  function lay(material: T.MeshStandardMaterial, x: number, y: number, z: number, width: number, length: number, turn: number) {
+    tile.position.set(x, y, z)
+    tile.scale.set(width, 0.08, length)
+    tile.rotation.y = turn
+    tile.updateMatrix()
+    tilesByMaterial.get(material)!.push(tile.matrix.clone())
   }
   // Every road, the entrance included, is built the same way and ends under the rim of the plaza.
   for (const end of roads) {
@@ -234,6 +240,7 @@ function causeways(scene: T.Scene, maps: ReturnType<typeof textures>) {
       }
     }
   }
+  for (const [material, matrices] of tilesByMaterial) scatterSectors(scene, slab, material, matrices)
   const round = new T.CylinderGeometry(10, 10, 0.06, 72)
   // One texture repetition every 3 m, as on the roads, instead of one stretched over 20 m.
   const uv = round.attributes.uv
@@ -387,7 +394,6 @@ function jungle(
   const point = new T.Vector3()
   const scale = new T.Vector3()
   const centre = new T.Vector3()
-  const hidden = new T.Matrix4().makeScale(0, 0, 0)
   const skins = new Map<Surface, T.MeshStandardMaterial>()
   const onStone = (x: number, z: number) => [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([dx, dz]) => paved(x + dx, z + dz))
   for (let i = -2; i <= 2; i++) {
@@ -414,7 +420,7 @@ function jungle(
       }
       // A tree goes away whole, so no crown is left floating: first find out which ones must go.
       const felled = new Set<number>()
-      const loose: [number, number][] = []
+      const loose = plants.map(() => new Set<number>())
       plants.forEach((mesh, batch) => {
         mesh.geometry.computeBoundingSphere()
         const sphere = mesh.geometry.boundingSphere!
@@ -439,21 +445,31 @@ function jungle(
           const hit = touches(solids, centre.x + ox, centre.y, centre.z + oz, radius)
           if (crown) {
             if (hit) felled.add(tree)
-          } else if (hit || cleared(x, z) || onStone(x, z)) loose.push([batch, k])
+          } else if (hit || cleared(x, z) || onStone(x, z)) loose[batch].add(k)
         }
       })
       // Now take away every part of the trees that go.
       plants.forEach((mesh, batch) => {
+        const color = new T.Color()
+        let count = 0
         for (let k = 0; k < mesh.count; k++) {
           mesh.getMatrixAt(k, matrix)
           point.setFromMatrixPosition(matrix)
           const above = point.y - height(point.x + ox, point.z + oz) > 2.5
           const tree = batch === 0 ? k : above ? owner(batch, k) : -1
-          if (felled.has(tree)) mesh.setMatrixAt(k, hidden)
+          if (felled.has(tree) || loose[batch].has(k)) continue
+          mesh.setMatrixAt(count, matrix)
+          if (mesh.instanceColor) {
+            mesh.getColorAt(k, color)
+            mesh.setColorAt(count, color)
+          }
+          count++
         }
+        mesh.count = count
         mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+        if (!count) mesh.visible = false
       })
-      for (const [batch, k] of loose) plants[batch].setMatrixAt(k, hidden)
       obstacles.push(...trunks.filter((_, k) => !felled.has(k)).map((trunk) => trunk.box))
       // Bark, foliage and rock finishes over the nursery's flat materials (trunks, crowns, rocks).
       const finish: Record<number, Surface> = { 0: 'bark', 1: 'leaf', 3: 'masonry' }
@@ -678,15 +694,48 @@ function gild(model: T.Object3D) {
   })
 }
 
-export async function scenery(scene: T.Scene, disposed: () => boolean) {
+// Repeated opaque scenery has identical geometry and materials within each model.
+function collectInstances(
+  root: T.Group, batches: Map<T.BufferGeometry, Map<T.Material, T.Matrix4[]>>,
+) {
+  const meshes: T.Mesh<T.BufferGeometry, T.Material>[] = []
+  let supported = true
+  root.updateMatrixWorld(true)
+  root.traverseVisible((object) => {
+    if (!(object instanceof T.Mesh)) return
+    if (object instanceof T.SkinnedMesh || Array.isArray(object.material) ||
+        object.material.transparent || object.morphTargetInfluences || object.matrixWorld.determinant() <= 0) {
+      supported = false
+    } else {
+      meshes.push(object)
+    }
+  })
+  if (!supported || !meshes.length) return false
+  for (const mesh of meshes) {
+    let byMaterial = batches.get(mesh.geometry)
+    if (!byMaterial) {
+      byMaterial = new Map()
+      batches.set(mesh.geometry, byMaterial)
+    }
+    let matrices = byMaterial.get(mesh.material)
+    if (!matrices) {
+      matrices = []
+      byMaterial.set(mesh.material, matrices)
+    }
+    matrices.push(mesh.matrixWorld.clone())
+  }
+  return true
+}
+
+export async function scenery(scene: T.Scene, disposed: () => boolean, mobile: boolean) {
   const obstacles: Box[] = []
-  sky(scene)
-  const maps = textures()
+  sky(scene, mobile)
+  const maps = textures(mobile)
   const finished = new Map<string, T.Material>()
-  ground(scene, maps)
+  ground(scene, maps, mobile)
   causeways(scene, maps)
   logo(scene)
-  const waves = coast(scene, maps)
+  const waves = coast(scene, maps, mobile)
   const nursery = plantNursery()
   const burn = flames(scene)
   const hovering = hover(scene)
@@ -729,6 +778,10 @@ export async function scenery(scene: T.Scene, disposed: () => boolean) {
     { ...deck, y: 0, turn: 0, box: new T.Box3(new T.Vector3(-3.1, -0.9, -3.6), new T.Vector3(3.1, 0.8, 3.6)) },
   ]
 
+  const repeats = new Map<string, number>()
+  const batches = new Map<T.BufferGeometry, Map<T.Material, T.Matrix4[]>>()
+  for (const place of places) repeats.set(place.url, (repeats.get(place.url) ?? 0) + 1)
+
   for (const place of places) {
     const model = clone(models.get(place.url)!)
     const root = new T.Group()
@@ -743,11 +796,16 @@ export async function scenery(scene: T.Scene, disposed: () => boolean) {
     solids.push({ x: place.x, y: place.y ?? 0, z: place.z, turn: place.turn, box: new T.Box3().setFromObject(root) })
     root.position.set(place.x, place.y ?? 0, place.z)
     root.rotation.y = place.turn
-    scene.add(root)
+    if (place.float || repeats.get(place.url)! < 2 || !collectInstances(root, batches)) scene.add(root)
     if (place.float) hovering.add(root, place.float)
     for (const solid of place.solid ?? []) obstacles.push(footprint(place, solid))
   }
+  for (const [geometry, byMaterial] of batches) {
+    for (const [material, matrices] of byMaterial) {
+      scatterSectors(scene, geometry, material, matrices, { castShadow: true })
+    }
+  }
   jungle(scene, nursery, obstacles, maps, solids)
-  lawn(scene, maps, obstacles, solids)
+  lawn(scene, maps, obstacles, solids, mobile)
   return { obstacles, animate, nursery, audible }
 }

@@ -429,3 +429,17 @@
   src: url('/game/home/fonts/CaesarDressing-Regular.ttf');
   font-display: swap;
 }
+
+.gm-world .gm-sound {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  padding: 0 13px;
+  min-height: 44px;
+  border: 1px solid var(--gm-edge);
+  border-radius: 6px;
+  background: #092427c9;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
