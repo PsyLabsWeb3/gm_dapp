@@ -4,7 +4,9 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss()],
+  // Keep the SDK's relative WebAssembly URLs intact during development.
+  optimizeDeps: {
+    exclude: ['@photonengine/fusion-web', '@photonengine/fusion-core', '@photonengine/realtime-core'],
+  },
+  plugins: [react(), tailwindcss()],
 })

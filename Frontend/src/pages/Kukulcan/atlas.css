@@ -1,0 +1,371 @@
+.kuk .ka-open {
+  position: absolute;
+  top: calc(max(var(--space), env(safe-area-inset-top)) + 56px);
+  right: max(var(--space), env(safe-area-inset-right));
+  font-size: 14px;
+  padding: 8px 13px;
+  font-weight: 650;
+}
+.kuk .ka-wrap {
+  z-index: 5;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.ka {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'title title' 'map info' 'legend info';
+  width: min(1140px, 100%);
+  height: min(788px, 100%);
+  overflow: hidden;
+  background: linear-gradient(130deg, #153d3c, #061f24 75%);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  box-shadow: 0 24px 80px #001b1c94;
+}
+.ka-title,
+.ka-legend,
+.ka-tabs,
+.ka-legend span {
+  display: flex;
+  align-items: center;
+}
+.ka-title {
+  grid-area: title;
+  justify-content: space-between;
+  padding: 17px 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.ka-title h2 {
+  font-size: 32px;
+  margin: 4px 0 0;
+}
+.ka-title button,
+.ka-tools button {
+  width: 43px;
+  padding: 0;
+}
+.ka-sheet {
+  grid-area: map;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #0a2729;
+}
+.ka-sheet canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.ka-sheet .ka-north {
+  position: absolute;
+  top: 9px;
+  left: 12px;
+  width: 58px;
+  height: 71px;
+  filter: drop-shadow(0 1px 3px #001819);
+  pointer-events: none;
+}
+.ka-tools {
+  display: grid;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  gap: 5px;
+}
+.ka-tools button {
+  font: 23px system-ui;
+  border-radius: 10px;
+}
+.ka-tools button:last-child {
+  margin-top: 4px;
+}
+.ka aside {
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--edge);
+  padding: 16px;
+  gap: 14px;
+  background: #071e2280;
+}
+.ka button {
+  font-size: 14px;
+}
+.ka .ka-here {
+  color: var(--jade);
+  background: #265b515c;
+  border-color: #82f3da61;
+  padding: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.ka-here svg {
+  color: var(--jade);
+  width: 18px;
+}
+.ka-here span,
+.ka-list i,
+.ka-list em {
+  color: #bed5c9;
+  font: normal 12px/1.4 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.ka-here span,
+.ka-list i {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ka-tabs {
+  gap: 4px;
+}
+.ka-tabs button {
+  flex: 1;
+  padding: 6px 0;
+  background: transparent;
+  color: #bcd1c6;
+  border: none;
+  border-bottom: 2px solid #ffffff14;
+  border-radius: 0;
+  font-weight: 650;
+}
+.ka-tabs button[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.ka-list {
+  flex: 1;
+  overflow-y: auto;
+  touch-action: pan-y;
+  scrollbar-color: #4b7967 transparent;
+}
+.ka-list button {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 10px 7px;
+  background: transparent;
+  border: none;
+  font-weight: 650;
+  touch-action: pan-y;
+  gap: 11px;
+}
+.ka-list em {
+  display: block;
+  margin-top: 2px;
+}
+.ka-list .ka-job button + button {
+  color: var(--jade);
+  font-size: 12px;
+  background: #164040;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.ka aside p {
+  margin: 0;
+  color: #bed5c9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ka-legend {
+  grid-area: legend;
+  justify-content: center;
+  padding: 12px 6px;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 12px;
+  border-top: 1px solid var(--edge);
+}
+.ka-legend span {
+  gap: 6px;
+}
+.ka-legend i {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(135deg, #0e292b 0 3px, #6c8979 4px 5px);
+}
+.ka .ka-shrine {
+  color: #ade7fa;
+}
+.ka .ka-ruin {
+  color: #fff4d5;
+}
+.ka .ka-temple {
+  color: #deb7ff;
+}
+.ka-legend svg {
+  width: 18px;
+  height: 18px;
+}
+.ka .ka-tools button {
+  font-size: 23px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .kuk .ka-open {
+    top: calc(max(var(--space), env(safe-area-inset-top)) + 49px);
+    padding: 7px 10px;
+    min-height: 40px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 900px) {
+  .ka {
+    grid-template-columns: minmax(0, 1fr) 258px;
+  }
+  .ka aside {
+    padding: 10px;
+    gap: 7px;
+  }
+  .ka-legend {
+    gap: 6px 10px;
+  }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .ka {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr) auto min(30%, 240px);
+    grid-template-areas: 'title' 'map' 'legend' 'info';
+    border-radius: 16px;
+  }
+  .ka-title {
+    padding: 10px 14px;
+  }
+  .ka-title h2 {
+    font-size: 24px;
+  }
+  .ka aside {
+    border: none;
+    border-top: 1px solid var(--edge);
+    padding: 6px 12px;
+    gap: 4px;
+  }
+  .ka .ka-here {
+    min-height: 32px;
+    padding: 5px 9px;
+  }
+  .ka .ka-tabs button {
+    min-height: 36px;
+  }
+  .ka-legend {
+    font-size: 11px;
+    padding: 6px;
+    gap: 3px 9px;
+  }
+  .ka-legend span {
+    gap: 3px;
+  }
+  .ka-legend svg,
+  .ka-legend i {
+    width: 14px;
+    height: 14px;
+  }
+  .ka .ka-tip {
+    display: none;
+  }
+  .ka-sheet .ka-north {
+    width: 42px;
+    height: 55px;
+    left: 7px;
+    top: 6px;
+  }
+  .ka-tools {
+    right: 8px;
+    top: 8px;
+  }
+}
+@media (max-height: 520px) {
+  .ka-title {
+    padding: 5px 12px;
+  }
+  .ka-title small,
+  .ka .ka-tip {
+    display: none;
+  }
+  .ka-title h2 {
+    font-size: 22px;
+    margin: 0;
+  }
+  .ka-legend {
+    padding: 4px;
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+  .ka aside {
+    gap: 4px;
+    padding: 6px;
+  }
+  .ka .ka-tools button {
+    width: 36px;
+    min-height: 36px;
+  }
+}
+.ka-online {
+  color: var(--gold);
+  font-size: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--edge);
+}
+.ka-online[data-state='online'],
+.ka-tabs .ka-players:not([aria-pressed='true']) {
+  color: #98daff;
+}
+.ka-blue,
+.ka-peer {
+  background: #389dff;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #bceaff;
+  flex-shrink: 0;
+}
+.ka-peer {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-shadow:
+    0 0 0 2px #002848,
+    0 0 0 7px #51baff44;
+  transition:
+    top 70ms linear,
+    left 70ms linear;
+}
+.ka-peer i {
+  position: absolute;
+  inset: -8px;
+}
+.ka-peer i::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: calc(50% - 4px);
+  border: 4px solid transparent;
+  border-top: 6px solid #bceaff;
+  border-bottom: none;
+}
+.ka-peer b {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #032d48ee;
+  color: #bceaff;
+  border: 1px solid #8ad1ff99;
+  border-radius: 7px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  font: 650 12px system-ui;
+}
+.ka-tabs:has(.ka-players) button {
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .ka-open:has(.ka-online) kbd {
+    display: none;
+  }
+  .ka-online {
+    font-size: 11px;
+  }
+}

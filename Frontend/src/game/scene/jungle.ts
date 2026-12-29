@@ -1,12 +1,29 @@
+import type { Journal } from '../progress/quests'
+import { questItems } from './questItems'
+import { riverside } from './river'
 import { createPortal } from './portal'
 import { gate } from '../farm/navigation'
 import * as T from 'three'
 import { type Ledger, type Location } from '../progress/journey'
-import { randomAt, size, step, trail, site, sector, sectorKey, surface } from './generation'
+import {
+  reverseTemple,
+  randomAt,
+  size,
+  step,
+  trail,
+  site,
+  sector,
+  sectorKey,
+  surface,
+  settlement,
+  channel,
+  passable,
+} from './generation'
 import { plantNursery } from './grove'
 
 export function createJungle(assets: Map<string, T.Group>, seed: number, mobile: boolean) {
   const scene = new T.Scene()
+  const errands = questItems(scene, seed)
   const entry = createPortal()
   entry.group.scale.setScalar(0.69)
   entry.group.visible = true
@@ -14,6 +31,7 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
   const fog = new T.Fog(0xb2cf9b, 9, mobile ? 32 : 45)
   scene.fog = fog
   scene.background = fog.color
+  const shore = riverside()
   const nursery = plantNursery(),
     land = surface(seed)
   const grass = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 })
@@ -74,12 +92,14 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
       )
     }
     const landmark = site(seed, i, j)
+    const village = settlement(seed, i, j)
     const rand = randomAt(seed + 18, i, j)
     const verts: number[] = [],
       tints: number[] = [],
       indices: number[] = []
     const n = size / step
     const green = new T.Color(0x57762e),
+      mud = new T.Color(0xb7a57c),
       sand = new T.Color(0xbd9657),
       tint = new T.Color()
     for (let b = 0; b <= n; b++)
@@ -92,10 +112,13 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
         let path = trail(X, Z)
         if (landmark) path = Math.min(path, Math.hypot(x - landmark.x, z - landmark.z) - 2.3)
         if (!i && !j && z > -5 && z < 9) path = Math.min(path, Math.abs(x))
+        if (village)
+          path = Math.min(path, Math.max(Math.abs(x * village.side - 9.4) - 3.4, Math.abs(z) - 5.7))
         const noise = 0.82 + 0.12 * Math.cos(X * 0.8 + Z * 0.27) + 0.14 * Math.sin(Z * 0.53 - X * 0.75)
         tint
           .copy(green)
           .lerp(sand, T.MathUtils.smoothstep(2.28 - path, 0, 1.51))
+          .lerp(mud, T.MathUtils.smoothstep(5.6 - channel(X, Z), 0, 1.52))
           .multiplyScalar(noise)
         tints.push(tint.r, tint.g, tint.b)
         if (b < n && a < n) {
@@ -112,10 +135,13 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     ground.receiveShadow = true
     group.add(ground)
     const plants = nursery.grow(group, seed, i, j, landmark, height, block)
+    const features = shore.build(group, seed, i, j, height, block)
     let treasure
     if (landmark) {
       const { x, z, xp, id } = landmark
       const y = height(x, z)
+      // Face the river when a rare temple would close the bridge approach.
+      const reverse = xp === 50 && reverseTemple(j, z)
       function place(
         key: string,
         dx: number,
@@ -126,6 +152,11 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
         angle = 0,
         solid = true,
       ) {
+        if (reverse) {
+          dx = -dx
+          dz = -dz
+          angle += Math.PI
+        }
         const root = template(key)
         root.scale.multiply(new T.Vector3(w, h, d))
         root.position.set(x + dx, y - 0.055, z + dz)
@@ -167,10 +198,12 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
       i,
       j,
       boxes,
+      features,
       treasure,
       dispose() {
         group.removeFromParent()
         geo.dispose()
+        features.dispose()
         plants.forEach((mesh) => mesh.dispose())
       },
     }
@@ -220,7 +253,7 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     center(sector(p.x), sector(p.z))
     return { x: p.x - ox, z: p.z - oz }
   }
-  function animate(t: number, p: T.Vector3, items: Ledger, dt: number) {
+  function animate(t: number, p: T.Vector3, items: Ledger, dt: number, book?: Journal) {
     const dx = sector(p.x),
       dz = sector(p.z)
     if (dx || dz) {
@@ -237,12 +270,18 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     flies.position.copy(p)
     flies.rotation.y = t * 0.018
     flies.position.y += 0.32 * Math.sin(t)
+    shore.clock.value = t
+    let speaker
     let closest
     for (const c of chunks.values()) {
       // Never submit an entire grove hidden behind the fog, including shadow passes.
       const distanceX = Math.max(0, Math.abs(c.group.position.x - p.x) - size / 2)
       const distanceZ = Math.max(0, Math.abs(c.group.position.z - p.z) - size / 2)
       c.group.visible = distanceX * distanceX + distanceZ * distanceZ < (fog.far + 12) ** 2
+      if (c.group.visible) {
+        const local = c.features.update(t, dt, p.x - c.group.position.x, p.z - c.group.position.z)
+        if (local) speaker = local
+      }
       const s = c.treasure
       if (!s) continue
       const opened = !!items[s.id]
@@ -252,7 +291,8 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
       s.beacon.rotation.y = t * 1.7
       if (!opened && p.distanceTo(s.point) < 2.32 && c.i === ox / size && c.j === oz / size) closest = s
     }
-    return closest
+    const pickup = errands.update(book, t, ox, oz, p, land.height)
+    return { treasure: closest, speaker, pickup }
   }
   return {
     scene,
@@ -261,7 +301,8 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     animate,
     prepare,
     location: (p: T.Vector3, yaw: number) => ({ x: p.x + ox, z: p.z + oz, yaw }),
-    height: (x: number, z: number) => land.height(x + ox, z + oz),
+    height: (x: number, z: number) => land.floor(x + ox, z + oz),
+    passable: (x: number, z: number) => passable(x + ox, z + oz),
     dispose() {
       for (const c of chunks.values()) c.dispose()
       chunks.clear()
@@ -272,6 +313,8 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
           if (o instanceof T.InstancedMesh) o.dispose()
         }
       })
+      errands.dispose()
+      shore.dispose()
       nursery.dispose()
       grass.dispose()
       gem.dispose()

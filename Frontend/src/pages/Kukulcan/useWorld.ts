@@ -28,16 +28,21 @@ export function useWorld(address: string | undefined) {
       }
       if (action) channel.current?.postMessage(next.version)
       setOffline(false)
-      return before === active.current
+      return action?.type === 'quest' || before === active.current
     } catch (error) {
       if (error instanceof RuleError) warn(error.message)
       else {
         setOffline(true)
-        if (action?.type === 'chest' && !current.current.ledger[action.id]) {
-          const next = apply({ ...current.current }, before, action, Date.now())
-          current.current = next
-          setWorld(next)
-          return true
+        if (action?.type === 'quest' || (action?.type === 'chest' && !current.current.ledger[action.id])) {
+          try {
+            const next = apply({ ...current.current }, before, action, Date.now())
+            current.current = next
+            setWorld(next)
+            return true
+          } catch {
+            warn('Acción no disponible. Revisa tu avance.')
+            return false
+          }
         }
         warn('No se pudo guardar la partida local. Revisa el almacenamiento del navegador.')
       }

@@ -1,4 +1,5 @@
 import { openTreasure, redeem, type Ledger, type Prize } from '../progress/journey.ts'
+import { advance, quests, type Journal, type QuestAction } from '../progress/quests.ts'
 import { site } from '../scene/generation.ts'
 
 export const agaves = ['Espadín', 'Barril', 'Cuishe', 'Tobalá', 'Tepeztate', 'Jabalí'] as const
@@ -55,6 +56,7 @@ export type Farm = {
 }
 export type World = {
   ledger: Ledger
+  journals?: Record<number, Journal>
   farms: Record<string, Farm>
   spent: Record<string, string>
   version: number
@@ -104,6 +106,7 @@ export type Work =
   | { type: 'order'; recipe: Recipe; count: number }
   | { type: 'label'; id: number; name: string }
 export type Action =
+  | QuestAction
   | { type: 'buy'; seed: number }
   | { type: 'claim' }
   | { type: 'chest'; id: string; xp: Prize }
@@ -251,7 +254,14 @@ function work(f: Farm, a: Work, now: number) {
 // Called on the private snapshot read inside one IndexedDB transaction.
 export function apply(w: World, address: string, a: Action, now: number) {
   const owner = address.toLowerCase()
-  if (a.type === 'chest') {
+  if (a.type === 'quest') {
+    const book = w.journals?.[a.seed] ?? {}
+    const next = advance(book, a)
+    const key = 'quest:' + a.seed + ':' + a.role
+    check(next && !w.ledger[key], 'El encargo cambió. Revisa tus misiones.')
+    w.journals = { ...w.journals, [a.seed]: { ...book, [a.role]: next } }
+    if (next.done) w.ledger = { ...w.ledger, [key]: { xp: quests[a.role].xp } }
+  } else if (a.type === 'chest') {
     const [_, s, x, z] = a.id.split(':')
     const place = site(+s, +x, +z)
     check(

@@ -1,6 +1,10 @@
+import type { Presence } from '../network/presence'
+import { createCompanions } from './companions'
 import { createLocomotion, runSpeed, walkSpeed } from './locomotion'
 import type { Journey, Level, Ledger, Prize, Location } from '../progress/journey'
 import { start } from '../progress/journey'
+import { questGoal, type Host, type Journal, type Pickup, type Role } from '../progress/quests'
+import { nearestVillage } from './generation'
 import type { createJungle } from './jungle'
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -14,8 +18,14 @@ import type { hacienda, FarmEvents } from './hacienda'
 import { gate, nearest, compass, type Strike, type Station } from '../farm/navigation'
 type Events = FarmEvents & {
   journey: Journey
+  party?: Presence
   ledger: () => Ledger
+  talk: (host: Host, position: Location) => void
+  journal: () => Journal | undefined
+  tracked: () => Role | null
+  pick: (item: Pickup, position: Location) => void
   treasure: (id: string, xp: Prize) => void
+  explore: (point: Location, save?: boolean) => void
   checkpoint: (level: Level, point: Location) => void
   traveling: (busy: boolean) => void
   travelError: () => void
@@ -62,7 +72,8 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   let inside = false,
     guideAt = 0
   let jungle: ReturnType<typeof createJungle> | undefined
-  let treasure: ReturnType<NonNullable<typeof jungle>['animate']>
+  let encounter: ReturnType<NonNullable<typeof jungle>['animate']> | undefined
+  let guideVillage = false
   let level: Level = 'temple'
   let traveling = false
   const journey = events.journey
@@ -140,6 +151,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     assets.set(key, root)
     return root
   }
+  let companions: ReturnType<typeof createCompanions> | undefined
   let motion: ReturnType<typeof createLocomotion> | undefined
   let map: ReturnType<typeof buildMap> | undefined
   const player = new T.Group()
@@ -175,6 +187,37 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       if (journey.portal) void travel()
       return
     }
+    if (encounter?.pickup && target === encounter.pickup.kind && activeForest()) {
+      const item = encounter.pickup
+      const loc = activeForest()!.location(playerPos, input.yaw)
+      player.rotation.y = Math.atan2(item.x - loc.x, item.z - loc.z)
+      until = time + 0.6
+      motion?.interact()
+      events.pick(item, loc)
+      return
+    }
+    if (target === 'habitante' && encounter?.speaker) {
+      const { role, head, icon } = encounter.speaker
+      const world = activeForest()
+      if (!world) return
+      // Frame the speaker for the paused dialogue. The next gameplay frame
+      // restores the follow camera and the player's original orientation.
+      const focus = head.getWorldPosition(new T.Vector3())
+      const towardPlayer = playerPos.clone().sub(focus).setY(0).normalize()
+      const distance = Math.min(2.05, Math.hypot(playerPos.x - focus.x, playerPos.z - focus.z) + 0.42)
+      camera.position.copy(focus).addScaledVector(towardPlayer, distance)
+      camera.position.y += 0.08
+      focus.y -= distance * (camera.aspect < 1 ? 0.34 : 0.14)
+      camera.lookAt(focus)
+      player.visible = icon.visible = false
+      renderer.render(world.scene, camera)
+      events.talk(
+        { role, i: encounter.speaker.i, j: encounter.speaker.j },
+        world.location(playerPos, input.yaw),
+      )
+      return
+    }
+    const treasure = encounter?.treasure
     if (target === 'tesoro' && treasure) {
       const { id, xp, point } = treasure
       player.rotation.y = Math.atan2(point.x - player.position.x, point.z - player.position.z)
@@ -207,6 +250,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     return inside ? 0 : (activeForest()?.height(x, z) ?? floor(x, z))
   }
   function openAt(x: number, z: number, forest: ReturnType<typeof createJungle> | undefined) {
+    if (forest && !forest.passable(x, z)) return false
     if (!forest && (Math.abs(x) > 11.65 || z > 11.72 || z < -11.02 || !walkable(x, z))) return false
     const y = forest ? forest.height(x, z) : floor(x, z)
     for (const box of forest?.obstacles ?? map!.obstacles) {
@@ -234,6 +278,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       z: playerPos.z,
       yaw: input.yaw,
     }
+    if (level === 'jungle') events.explore(point, true)
     const prior = journey[level]
     if (level !== journey.level || point.x !== prior.x || point.z !== prior.z || point.yaw !== prior.yaw)
       events.checkpoint(level, point)
@@ -263,6 +308,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       }
     }
     reset()
+    if (!forest) companions?.clear()
     level = destination
     camera.far = forest?.far ?? 200
     camera.updateProjectionMatrix()
@@ -311,6 +357,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       farm.world.scene.add(player, light, light.target, skyLight, fill)
       camera.far = 95
       camera.updateProjectionMatrix()
+      companions?.clear()
       inside = true
       events.inside(true)
       events.panel('welcome')
@@ -385,13 +432,23 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     const state = events.state()
     const forest = activeForest()
     if (forest) {
-      treasure = forest.animate(time, playerPos, events.ledger(), dt)
+      encounter = forest.animate(time, playerPos, events.ledger(), dt, events.journal())
+      if (companions && events.party)
+        companions.update(forest, events.party.read().others, forest.location(playerPos, angle), playerPos, dt)
       light.target.position.copy(playerPos)
       light.position.copy(playerPos).add(lightOffset)
       if (time >= guideAt) {
         const location = forest.location(playerPos, angle)
-        const rare = nearest(location, journey.seed, events.ledger())
-        events.marker(rare ? { ...compass(location, rare), goal: 'Cofre raro' } : null)
+        events.explore(location)
+        const role = events.tracked()
+        const mission = role && events.journal()?.[role]
+        const goal = guideVillage
+          ? nearestVillage(journey.seed, location.x, location.z)
+          : role && mission && !mission.done
+            ? questGoal(journey.seed, role, mission, location)
+            : null
+        const point = goal ?? nearest(location, journey.seed, events.ledger())
+        events.marker(point ? { ...compass(location, point), goal: goal?.goal ?? 'Cofre raro' } : null)
         guideAt = time + 0.22
       }
     } else if (inside && farm) {
@@ -404,7 +461,15 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       distance = 2.25
     if (forest) {
       const loc = forest.location(playerPos, angle)
-      closest = treasure ? 'tesoro' : Math.hypot(loc.x - gate.x, loc.z - gate.z) < 2.35 ? 'parcela' : null
+      closest =
+        encounter?.pickup?.kind ??
+        (encounter?.speaker
+          ? 'habitante'
+          : encounter?.treasure
+            ? 'tesoro'
+            : Math.hypot(loc.x - gate.x, loc.z - gate.z) < 2.35
+              ? 'parcela'
+              : null)
     } else if (!inside)
       for (const [id, v] of map.points) {
         if (state.lit.includes(id as Torch) || state.found.includes(id as Bottle)) continue
@@ -471,6 +536,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       })
       map.update(events.state(), journey.portal)
       const model = assets.get('kukulcan')!
+      if (events.party) companions = createCompanions(model, clips)
       player.add(model)
       scene.add(player)
       motion = createLocomotion(model, clips)
@@ -502,6 +568,10 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   return {
     input,
     act,
+    guideVillage(value: boolean) {
+      guideVillage = value
+      guideAt = 0
+    },
     inFarm: () => inside,
     travel,
     enterFarm,
@@ -514,6 +584,8 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       if (inside) farm?.begin()
     },
     checkpoint,
+    avatarPosition: () => activeForest()?.location(playerPos, player.rotation.y),
+    junglePosition: () => activeForest()?.location(playerPos, input.yaw),
     restart() {
       reset()
       map?.update(events.state(), journey.portal)
@@ -537,6 +609,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       checkpoint()
       dead = true
       window.removeEventListener('pagehide', checkpoint)
+      companions?.dispose()
       jungle?.dispose()
       cancelAnimationFrame(frame)
       canvas.removeEventListener('webglcontextlost', lost)

@@ -31,7 +31,8 @@ export async function transaction(address: () => string, action?: Action) {
     let next: World
     let reason: unknown
     function guard() {
-      if (action && action.type !== 'chest' && address() !== owner) throw new RuleError('La wallet cambió.')
+      if (action && action.type !== 'chest' && action.type !== 'quest' && address() !== owner)
+        throw new RuleError('La wallet cambió.')
     }
     read.onsuccess = () => {
       try {

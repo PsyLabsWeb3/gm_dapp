@@ -30,9 +30,14 @@ export function site(seed: number, i: number, j: number) {
   }
 }
 
+export function pathX(z: number) {
+  const bend = smooth((Math.abs(z - riverZ(z)) - 5) / 6)
+  return 2.3 * Math.sin(z * 0.195) * bend
+}
+export const pathZ = (x: number) => 3.2 * Math.sin(x * 0.15)
 export function trail(x: number, z: number) {
-  const north = Math.abs(x - size * sector(x) - 2.3 * Math.sin(z * 0.195))
-  const east = Math.abs(z - size * sector(z) - 3.2 * Math.sin(x * 0.15))
+  const north = Math.abs(x - size * sector(x) - pathX(z))
+  const east = Math.abs(z - size * sector(z) - pathZ(x))
   return Math.min(north, east)
 }
 
@@ -46,29 +51,36 @@ function smooth(t: number) {
 export function surface(seed: number) {
   const phase = seed % 503
   function hills(x: number, z: number) {
+    const fade = smooth((Math.abs(z - riverZ(z)) - 8) / 32)
     return (
-      2.8 * Math.sin(x * 0.06 + phase) * Math.cos(z * 0.071) +
-      1.8 * Math.sin(z * 0.13 + phase * 0.21) +
-      0.63 * Math.cos(x * 0.21 + z * 0.08) +
-      0.32 * Math.sin(x * 0.34 - z * 0.21)
+      bank +
+      fade *
+        (2.8 * Math.sin(x * 0.06 + phase) * Math.cos(z * 0.071) +
+          1.8 * Math.sin(z * 0.13 + phase * 0.21) +
+          0.63 * Math.cos(x * 0.21 + z * 0.08) +
+          0.32 * Math.sin(x * 0.34 - z * 0.21))
     )
   }
   function vertex(x: number, z: number) {
     const i = sector(x),
       j = sector(z),
       landmark = site(seed, i, j)
+    const d = channel(x, z)
+    if (d < 4) return bank - 1.65 * smooth((4 - d) / 1.65)
+    const edge = Math.max(Math.abs(x - i * size), Math.abs(z - j * size))
+    if (settlement(seed, i, j)) {
+      // Level the patio and adjacent ruin together, returning to the global
+      // surface before the boundary. The riverbed takes precedence.
+      return bank + (hills(x, z) - bank) * smooth((edge - 13) / 3)
+    }
     if (!landmark) return hills(x, z)
     const cx = i * size + landmark.x,
       cz = j * size + landmark.z
     const flat = hills(cx, cz)
-    // Keep the initial approach and its follow camera clear of steep slopes.
-    if (!i && !j) {
-      const fade = smooth((Math.max(Math.abs(x), Math.abs(z)) - 11) / 5)
-      return flat + (hills(x, z) - flat) * fade
-    }
     const extent = landmark.xp === 50 ? 8 : 5
     const blend = smooth((Math.max(Math.abs(x - cx), Math.abs(z - cz)) - extent) / (12 - extent))
-    return flat + (hills(x, z) - flat) * blend
+    const ground = flat + (hills(x, z) - flat) * blend
+    return bank + (ground - bank) * smooth(Math.abs(z - riverZ(z)) - 4)
   }
   // Follow the exact diagonal used by the terrain mesh.
   function height(x: number, z: number) {
@@ -82,5 +94,73 @@ export function surface(seed: number) {
       ? h00 * (1 - u) + vertex(a + step, b) * (u - v) + h11 * v
       : h00 * (1 - v) + vertex(a, b + step) * (v - u) + h11 * u
   }
-  return { vertex, height }
+  const floor = (x: number, z: number) => (crossing(x, z) ? deck : height(x, z))
+  return { vertex, height, floor }
+}
+
+// Each river runs between two rows of sectors. Keep the bends small enough
+// for the northernmost temple foundation, even at the outer bank.
+export const bank = 0.44
+export const deck = bank + 0.12
+export const riverPeriod = 4 * size
+export const riverRow = (z: number) => Math.round((z + size / 2) / riverPeriod)
+export const riverZ = (z: number) => riverRow(z) * riverPeriod - size / 2
+export const meander = (x: number) => 0.84 * Math.sin((x * 2 * Math.PI) / size)
+export function channel(x: number, z: number) {
+  return Math.abs(z - riverZ(z) - meander(x))
+}
+export function crossing(x: number, z: number) {
+  return Math.abs(x - sector(x) * size) < 1.22 && Math.abs(z - riverZ(z)) <= 5
+}
+export function passable(x: number, z: number) {
+  return crossing(x, z) || channel(x, z) >= 3.95
+}
+
+export function cottagePoint(side: number, k: number) {
+  return { x: side * (11.52 + 0.21 * k), z: k * 4.48 }
+}
+export const reverseTemple = (j: number, z: number) => j % 4 === 0 && z < -1
+
+export function settlement(seed: number, i: number, j: number) {
+  const south = j % 4 === 0
+  if (!south && (j + 1) % 4 !== 0) return null
+  // A pair of villages at the first bridge, then scattered hamlets upstream.
+  const rand = randomAt(seed + 481, i, j)
+  if (i % 6 !== 0 && rand() > 0.28) return null
+  const dx = site(seed, i, j)?.x ?? 0
+  const side = dx ? -Math.sign(dx) : south ? -1 : 1
+  return { side, south }
+}
+
+export function cliff(seed: number, i: number, j: number) {
+  const village = settlement(seed, i, j)
+  const rand = randomAt(seed + 723, i, j)
+  const landmark = site(seed, i, j)
+  if (i === 0 && j === 0) return { side: 1, end: -1 }
+  if (village || rand() > 0.43) return null
+  const side = landmark?.x ? -Math.sign(landmark.x) : rand() < 0.5 ? 1 : -1
+  const end = j % 4 === 0 ? -1 : (j + 1) % 4 === 0 || rand() < 0.5 ? 1 : -1
+  return { side, end }
+}
+
+// Every sixth bridge has a pair of villages. Search for the nearest host
+// using absolute coordinates, even as the scene recenters.
+export function nearestVillage(seed: number, x: number, z: number) {
+  const cx = sector(x),
+    cz = sector(z)
+  let best = Infinity,
+    point
+  for (let i = cx - 6; i <= cx + 6; i++)
+    for (let j = cz - 6; j <= cz + 6; j++) {
+      const v = settlement(seed, i, j)
+      if (!v) continue
+      const px = i * size + v.side * 6.95,
+        pz = j * size + 2.35
+      const d = Math.hypot(px - x, pz - z)
+      if (d < best) {
+        best = d
+        point = { x: px, z: pz, goal: v.south ? 'La Milpa' : 'El Embarcadero' }
+      }
+    }
+  return point
 }

@@ -15,18 +15,36 @@ import {
   type Bottle,
   type Progress,
 } from '../../game/progress'
-import { journeyKey, restoreJourney, start, tally } from '../../game/progress/journey'
+import { connectionText, photonId, useParty } from './useParty'
+import { partyPreference, personalJourney, sharedJourney, sharedKey } from '../../game/network/trip'
+import { journeyKey, restoreJourney, start, tally, type Journey } from '../../game/progress/journey'
 import './style.css'
 import { useWorld } from './useWorld'
 import { eligible, type Work } from '../../game/farm/model'
 import { stations, type Marker, type Station, type Duel, type Panel } from '../../game/farm/navigation'
 import { FarmPanel, FightHud } from './FarmPanel'
+import { Conversation, QuestLog } from './Conversation'
+import { roles, quests, instruction, type Host, type Role } from '../../game/progress/quests'
+import type { Location } from '../../game/progress/journey'
+import { JungleMap } from './JungleMap'
+import { exploration, type Atlas } from '../../game/progress/atlas'
 import { BottleCollection } from './BottleCollection'
 
-type Screen = 'farm' | 'travelError' | 'pause' | 'chest' | 'collection' | 'reset' | null
+type Screen =
+  | 'map'
+  | 'quests'
+  | 'talk'
+  | 'farm'
+  | 'travelError'
+  | 'pause'
+  | 'chest'
+  | 'collection'
+  | 'reset'
+  | null
 type Game = ReturnType<typeof createGame>
-function icon(symbol: 'torch' | 'bottle' | 'pause' | 'play' | 'close' | 'gem' | 'back') {
+function icon(symbol: 'map' | 'torch' | 'bottle' | 'pause' | 'play' | 'close' | 'gem' | 'back') {
   const paths = {
+    map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17',
     torch: 'M8 12h8l-2 4h-4z M11 16v5h2v-5 M9 10C6 6 12 6 12 2c2 3 6 6 3 8 M12 10V8',
     bottle: 'M10 2h4v3h-4z M10 5v4l-3 3v9h10v-9l-3-3V5M7 14h10M7 18h10',
     pause: 'M9 5v14M15 5v14',
@@ -65,8 +83,37 @@ function loadState() {
   }
 }
 export default function Kukulcan() {
+  const [shared, setShared] = useState(() => !!photonId && browserValue(partyPreference) !== 'solo')
+  function switchMode() {
+    try {
+      localStorage.setItem(partyPreference, shared ? 'solo' : 'shared')
+    } catch {
+      // The switch still works for this session.
+    }
+    setShared(!shared)
+  }
+  return <Adventure key={String(shared)} shared={shared} switchMode={switchMode} />
+}
+
+function Adventure({ shared, switchMode }: { shared: boolean; switchMode: () => void }) {
   const [progress, setProgress] = useState(loadState)
-  const [initialJourney] = useState(() => restoreJourney(browserValue(journeyKey), unlocked(progress)))
+  const [personal] = useState(() => restoreJourney(browserValue(journeyKey), unlocked(progress)))
+  const [initialJourney] = useState(() =>
+    shared ? sharedJourney(personal, browserValue(sharedKey)) : personal,
+  )
+  const saveJourney = useCallback(
+    (journey: Journey) => {
+      if (shared) write(sharedKey, { jungle: journey.jungle })
+      write(journeyKey, shared ? personalJourney(personal, journey) : journey)
+    },
+    [personal, shared],
+  )
+  const [explored] = useState(() => {
+    const fog = exploration(initialJourney.seed)
+    fog.merge(browserValue(fog.key))
+    return fog
+  })
+  const [chart, setChart] = useState<{ atlas: Atlas; player: Location } | null>(null)
   const trip = useRef({ ...initialJourney })
   const [portal, setPortal] = useState(initialJourney.portal)
   const [level, setLevel] = useState(initialJourney.level)
@@ -75,6 +122,7 @@ export default function Kukulcan() {
   const { address } = useAccount()
   const { world, owner, active, current, dispatch, warning, warn, busy, offline } = useWorld(address)
   const { ledger } = world
+  const chestCount = useMemo(() => Object.keys(ledger).filter((key) => key.startsWith('1:')).length, [ledger])
   const farm = world.farms[owner]
   const count = useMemo(
     () => eligible(world, initialJourney.seed, owner).length,
@@ -87,6 +135,42 @@ export default function Kukulcan() {
   const [duel, setDuel] = useState<Duel | null>(null)
   const { pending, claimed } = useMemo(() => tally(ledger), [ledger])
   const [loading, setLoading] = useState(0)
+  const [speaker, setSpeaker] = useState<{ host: Host; position: Location } | null>(null)
+  const book = world.journals?.[initialJourney.seed] ?? {}
+  const activeQuests = roles.filter((key) => book[key] && !book[key].done)
+  const completed = roles.filter((key) => book[key]?.done).length
+  const [selection, select] = useState<Role | null>()
+  const tracking =
+    selection === null
+      ? null
+      : selection && activeQuests.includes(selection)
+        ? selection
+        : (activeQuests[0] ?? null)
+  const tracked = useRef<Role | null>(null)
+  useLayoutEffect(() => {
+    tracked.current = tracking
+  }, [tracking])
+  function follow(role: Role | null) {
+    game.current?.guideVillage(false)
+    guideVillages(false)
+    select(role)
+    setScreen(null)
+  }
+  async function submit(role: Role, step: 'accept' | 'deliver') {
+    if (!speaker || busy) return false
+    const ok = await dispatch({ type: 'quest', seed: initialJourney.seed, role, step, ...speaker })
+    if (ok && step === 'accept') {
+      follow(role)
+      notify('Misión aceptada · ' + quests[role].title)
+    }
+    return ok
+  }
+  const [villages, guideVillages] = useState(false)
+  function toggleGuide() {
+    game.current?.guideVillage(!villages)
+    guideVillages(!villages)
+    setScreen(null)
+  }
   const [screen, setScreen] = useState<Screen>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -100,6 +184,11 @@ export default function Kukulcan() {
   const { connect, connectors, isPending, error: connectError } = useConnect()
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Game | null>(null)
+  const {
+    party,
+    status,
+    count: players,
+  } = useParty(game, shared && inJungle && !inside && !error && loading === 100)
   const state = useRef(progress)
   const opened = unlocked(progress)
   const key = address ? rewardKey(address) : ''
@@ -136,6 +225,28 @@ export default function Kukulcan() {
     },
     [warn],
   )
+  const showMap = useCallback(() => {
+    const instance = game.current
+    const player = instance?.junglePosition()
+    if (!instance || !player) return
+    instance.pause(true)
+    explored.visit(player)
+    explored.merge(browserValue(explored.key))
+    const world = current.current
+    setChart({ atlas: explored.snapshot(world.ledger, world.journals?.[initialJourney.seed] ?? {}), player })
+    notify('')
+    setScreen('map')
+  }, [current, explored, initialJourney.seed])
+  useEffect(() => {
+    if (!inJungle || inside || traveling || error || loading !== 100) return
+    function onMapKey(event: KeyboardEvent) {
+      if (event.code !== 'KeyM' || event.repeat || event.metaKey || event.altKey || event.ctrlKey) return
+      if (screen === 'map') setScreen(null)
+      else if (!screen || screen === 'pause') showMap()
+    }
+    window.addEventListener('keydown', onMapKey)
+    return () => window.removeEventListener('keydown', onMapKey)
+  }, [inJungle, inside, traveling, error, loading, screen, showMap])
   function leave() {
     game.current?.leaveFarm()
     setScreen(null)
@@ -187,10 +298,21 @@ export default function Kukulcan() {
         game.current = createGame(element, {
           state: () => state.current,
           journey,
+          party: shared ? party : undefined,
+          explore(point, saveMap) {
+            explored.visit(point)
+            if (saveMap) {
+              try {
+                explored.save(localStorage)
+              } catch {
+                setStorageError(true)
+              }
+            }
+          },
           checkpoint(next, point) {
             journey.level = next
             journey[next] = point
-            write(journeyKey, journey)
+            saveJourney(journey)
             setLevel(next)
           },
           ledger: () => current.current.ledger,
@@ -215,6 +337,33 @@ export default function Kukulcan() {
                 setScreen('farm')
               }
             })
+          },
+          journal: () => current.current.journals?.[journey.seed],
+          tracked: () => tracked.current,
+          pick({ role, index, kind }, position) {
+            void dispatch({ type: 'quest', step: 'pick', seed: journey.seed, role, index, position }).then(
+              (ok) => {
+                const m = current.current.journals?.[journey.seed]?.[role]
+                if (!ok || !m) {
+                  notify('Revisa tu avance en Misiones.')
+                  return
+                }
+                notify(
+                  kind === 'remo'
+                    ? 'Remo recuperado · Vuelve con el canoero'
+                    : m.picked.length === 3
+                      ? '3/3 mazorcas · Vuelve con la milpera'
+                      : 'Mazorcas · ' + m.picked.length + '/3',
+                )
+              },
+            )
+          },
+          talk(host, position) {
+            game.current?.pause(true)
+            warn('')
+            setSpeaker({ host, position })
+            notify('')
+            setScreen('talk')
           },
           treasure(id, xp) {
             if (current.current.ledger[id]) return
@@ -241,7 +390,7 @@ export default function Kukulcan() {
               if (unlocked(state.current)) {
                 journey.portal = true
                 setPortal(true)
-                write(journeyKey, journey)
+                saveJourney(journey)
               }
               notify('')
               setScreen('chest')
@@ -295,7 +444,7 @@ export default function Kukulcan() {
       game.current?.dispose()
       game.current = null
     }
-  }, [retry, save, active, current, dispatch, openPanel])
+  }, [retry, save, active, current, dispatch, openPanel, warn, explored, party, shared, saveJourney])
   useEffect(() => {
     game.current?.pause(!!screen || !!error)
     if (screen) setStick({ x: 0, y: 0 })
@@ -321,21 +470,28 @@ export default function Kukulcan() {
     setStick({ x: (x / scale) * 32, y: (y / scale) * 32 })
   }
   const prompt =
-    near === 'parcela'
-      ? 'Ver parcela'
-      : near === 'portal'
-        ? 'Cruzar a la selva'
-        : near === 'tesoro'
-          ? 'Abrir tesoro'
-          : near === 'cofre'
-            ? opened
-              ? portal
-                ? 'Ver recompensa'
-                : 'Abrir cofre'
-              : 'Examinar cofre'
-            : near && near in bottles
-              ? 'Recoger botella'
-              : 'Encender antorcha'
+    near === 'mazorca'
+      ? 'Recoger mazorca'
+      : near === 'remo'
+        ? 'Recuperar remo'
+        : near === 'habitante'
+          ? 'Conversar'
+          : near === 'parcela'
+            ? 'Ver parcela'
+            : near === 'portal'
+              ? 'Cruzar a la selva'
+              : near === 'tesoro'
+                ? 'Abrir tesoro'
+                : near === 'cofre'
+                  ? opened
+                    ? portal
+                      ? 'Ver recompensa'
+                      : 'Abrir cofre'
+                    : 'Examinar cofre'
+                  : near && near in bottles
+                    ? 'Recoger botella'
+                    : 'Encender antorcha'
+  const guided = !inside && !villages && tracking
   const loadingNow = loading < 100
   return (
     <main className="kuk" lang="es" aria-label="Kukulcán">
@@ -434,13 +590,33 @@ export default function Kukulcan() {
               </button>
             </div>
           </header>
+          {inJungle && !inside && !screen && !traveling && (
+            <button className="ka-open" onClick={showMap} aria-label="Abrir mapa">
+              {icon('map')}Mapa<kbd>M</kbd>
+              {shared && (
+                <span className="ka-online" data-state={status}>
+                  {status === 'online' ? players + ' en línea' : connectionText[status]}
+                </span>
+              )}
+            </button>
+          )}
           {inJungle && !screen && !traveling && !duel && (!inside || farm?.free) && (
-            <button className="kf-compass" onClick={() => openPanel(inside ? 'guide' : 'land')}>
-              {marker && (inside || (!farm && count < 3)) ? (
-                <>
+            <button
+              className={guided ? 'kf-compass kq-guide' : 'kf-compass'}
+              onClick={() =>
+                guided
+                  ? setScreen('quests')
+                  : villages && !inside
+                    ? toggleGuide()
+                    : openPanel(inside ? 'guide' : 'land')
+              }
+            >
+              {guided && <b>{instruction(guided, book[guided]!)}</b>}
+              {marker && (inside || villages || guided || (!farm && count < 3)) ? (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                   <i style={{ transform: 'rotate(' + marker.angle + 'rad)' }}>↑</i>
-                  {marker.goal} · {marker.distance} m
-                </>
+                  {marker.goal} · {marker.distance} m{villages && !inside && ' ×'}
+                </span>
               ) : farm ? (
                 'Entrar a mi parcela →'
               ) : count >= 3 ? (
@@ -569,188 +745,239 @@ export default function Kukulcan() {
               }
             />
           )}
-          {screen && screen !== 'collection' && screen !== 'farm' && (
-            <div className="kuk-veil">
-              <section role="dialog" aria-modal="true" aria-label="Menú de aventura" className="kuk-panel">
-                <button className="kuk-close" aria-label="Cerrar" onClick={() => setScreen(null)}>
-                  {icon('close')}
-                </button>
-                <small>Guerrero Maya</small>
-                {screen === 'travelError' && (
-                  <>
-                    <h2>El portal sigue abierto</h2>
-                    <p role="alert">
-                      La selva no terminó de cargar. Puedes volver a intentarlo desde el templo.
-                    </p>
-                    <button className="kuk-primary" onClick={() => void game.current?.travel()}>
-                      Reintentar el cruce
-                    </button>
-                    <button onClick={() => setScreen(null)}>Quedarme en el templo</button>
-                    <button onClick={() => window.location.reload()}>Recargar la partida</button>
-                  </>
-                )}
-                {screen === 'pause' && (
-                  <>
-                    <h2>En pausa</h2>
-                    {inJungle && !inside && (
-                      <button className="kuk-primary" onClick={() => openPanel('land')}>
-                        {farm ? 'Mi parcela' : 'Parcela · ' + Math.min(count, 3) + '/3 raros'}
+          {screen === 'talk' && speaker && (
+            <Conversation
+              host={speaker.host}
+              book={book}
+              seed={initialJourney.seed}
+              submit={submit}
+              busy={busy}
+              warning={warning}
+              close={() => setScreen(null)}
+            />
+          )}
+          {screen === 'map' && chart && (
+            <JungleMap
+              atlas={chart.atlas}
+              party={shared ? party : undefined}
+              player={chart.player}
+              book={book}
+              tracked={villages ? null : tracking}
+              follow={follow}
+              close={() => setScreen(null)}
+            />
+          )}
+          {screen &&
+            screen !== 'map' &&
+            screen !== 'talk' &&
+            screen !== 'collection' &&
+            screen !== 'farm' && (
+              <div className="kuk-veil">
+                <section role="dialog" aria-modal="true" aria-label="Menú de aventura" className="kuk-panel">
+                  <button className="kuk-close" aria-label="Cerrar" onClick={() => setScreen(null)}>
+                    {icon('close')}
+                  </button>
+                  <small>Guerrero Maya</small>
+                  {screen === 'travelError' && (
+                    <>
+                      <h2>El portal sigue abierto</h2>
+                      <p role="alert">
+                        La selva no terminó de cargar. Puedes volver a intentarlo desde el templo.
+                      </p>
+                      <button className="kuk-primary" onClick={() => void game.current?.travel()}>
+                        Reintentar el cruce
                       </button>
-                    )}
-                    {inside ? (
-                      duel ? (
-                        <p>Combate en pausa · F ataca, Espacio esquiva y Q activa Viento.</p>
+                      <button onClick={() => setScreen(null)}>Quedarme en el templo</button>
+                      <button onClick={() => window.location.reload()}>Recargar la partida</button>
+                    </>
+                  )}
+                  {screen === 'quests' && (
+                    <QuestLog book={book} follow={follow} tracked={villages ? null : tracking} />
+                  )}
+                  {screen === 'pause' && (
+                    <>
+                      <h2>En pausa</h2>
+                      {inJungle && !inside && (
+                        <button onClick={showMap}>{icon('map')}Mapa de la selva</button>
+                      )}
+                      {inJungle && !inside && (
+                        <button onClick={() => setScreen('quests')}>
+                          Misiones · {completed}/4 completadas
+                        </button>
+                      )}
+                      {inJungle && !inside && photonId && (
+                        <button
+                          onClick={() => {
+                            saveJourney(trip.current)
+                            switchMode()
+                          }}
+                        >
+                          {shared ? 'Volver a mi selva individual' : 'Entrar a la selva multijugador'}
+                        </button>
+                      )}
+                      {inJungle && !inside && (
+                        <button onClick={toggleGuide}>
+                          {villages ? 'Restaurar brújula' : 'Buscar aldea cercana'}
+                        </button>
+                      )}
+                      {inJungle && !inside && (
+                        <button className="kuk-primary" onClick={() => openPanel('land')}>
+                          {farm ? 'Mi parcela' : 'Parcela · ' + Math.min(count, 3) + '/3 raros'}
+                        </button>
+                      )}
+                      {inside ? (
+                        duel ? (
+                          <p>Combate en pausa · F ataca, Espacio esquiva y Q activa Viento.</p>
+                        ) : (
+                          <>
+                            <button onClick={() => openPanel('guide')}>Mi parcela</button>
+                            <button onClick={() => openPanel('lots')}>Mis lotes</button>
+                          </>
+                        )
+                      ) : inJungle || portal ? (
+                        <section className="kuk-rewards">
+                          <small>Selva maya · XP de demo</small>
+                          <strong>{pending} XP pendientes</strong>
+                          <p>
+                            {chestCount === 1 ? '1 cofre abierto' : chestCount + ' cofres abiertos'} ·{' '}
+                            {claimed} XP históricos · {Object.keys(world.spent).length * 50} XP usados
+                          </p>
+                          {pending > 0 &&
+                            (address ? (
+                              <button
+                                className="kuk-primary"
+                                disabled={busy || offline}
+                                onClick={() => void dispatch({ type: 'claim' })}
+                              >
+                                Reclamar {pending} XP · {address.slice(0, 6)}…{address.slice(-4)}
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  disabled={isPending || !connectors.length}
+                                  onClick={() => connect({ connector: connectors[0] })}
+                                >
+                                  {isPending ? 'Conectando…' : 'Conectar wallet para reclamar'}
+                                </button>
+                                {(connectError || !connectors.length) && (
+                                  <p role="alert">Conexión no disponible. Tus XP siguen pendientes.</p>
+                                )}
+                              </>
+                            ))}
+                          {pending > 0 && <p>Solo en este navegador. Sin transacciones.</p>}
+                        </section>
                       ) : (
+                        <p>Explora la estatua, los pilares y la terraza. El calendario marca cada llama.</p>
+                      )}
+                      <label>
+                        Calidad gráfica{' '}
+                        <select
+                          value={quality}
+                          onChange={(e) => {
+                            const q = Number(e.target.value)
+                            setQuality(q)
+                            game.current?.quality(q)
+                          }}
+                        >
+                          <option value={0.65}>Ligera</option>
+                          <option value={0.85}>Media</option>
+                          <option value={1}>Alta</option>
+                        </select>
+                      </label>
+                      <button className="kuk-primary" onClick={() => setScreen(null)}>
+                        {icon('play')} Continuar
+                      </button>
+                      <button onClick={() => setScreen('collection')}>
+                        Colección · {progress.found.length}/7
+                      </button>
+                      {inside ? (
+                        <button onClick={leave}>Volver a la selva</button>
+                      ) : inJungle ? (
+                        <button onClick={() => void game.current?.travel()}>
+                          {icon('back')} Volver al templo
+                        </button>
+                      ) : (
+                        <button onClick={() => setScreen('reset')}>Repetir misión</button>
+                      )}
+                      <Link to="/">{icon('back')} Volver a la dApp</Link>
+                    </>
+                  )}
+                  {screen === 'reset' && (
+                    <>
+                      <h2>¿Repetir misión?</h2>
+                      <p>
+                        Se apagarán las antorchas y el cofre se cerrará. Conservarás tu colección y los XP de
+                        esta sesión. El portal se reactivará al abrir el cofre. Tu progreso en la selva se
+                        conservará.
+                      </p>
+                      <button
+                        className="kuk-primary"
+                        onClick={() => {
+                          trip.current.portal = false
+                          setPortal(false)
+                          trip.current.temple = { ...start }
+                          saveJourney(trip.current)
+                          save(restart(progress))
+                          game.current?.restart()
+                          notify('')
+                          setScreen(null)
+                        }}
+                      >
+                        Reiniciar aventura
+                      </button>
+                      <button onClick={() => setScreen('pause')}>Cancelar</button>
+                    </>
+                  )}
+                  {screen === 'chest' && (
+                    <>
+                      <h2>{opened ? 'Misión completada' : 'El cofre está sellado'}</h2>
+                      {opened ? (
                         <>
-                          <button onClick={() => openPanel('guide')}>Mi parcela</button>
-                          <button onClick={() => openPanel('lots')}>Mis lotes</button>
-                        </>
-                      )
-                    ) : inJungle || portal ? (
-                      <section className="kuk-rewards">
-                        <small>Selva maya · XP de demo</small>
-                        <strong>{pending} XP pendientes</strong>
-                        <p>
-                          {Object.keys(ledger).length === 1
-                            ? '1 cofre abierto'
-                            : Object.keys(ledger).length + ' cofres abiertos'}{' '}
-                          · {claimed} XP históricos · {Object.keys(world.spent).length * 50} XP usados
-                        </p>
-                        {pending > 0 &&
-                          (address ? (
-                            <button
-                              className="kuk-primary"
-                              disabled={busy || offline}
-                              onClick={() => void dispatch({ type: 'claim' })}
-                            >
-                              Reclamar {pending} XP · {address.slice(0, 6)}…{address.slice(-4)}
-                            </button>
+                          <strong>100 XP de demo</strong>
+                          <p>Solo para esta sesión. Sin transacciones ni valor real.</p>
+                          <p className="kuk-unlocked">
+                            Portal activo en la plaza. Acércate al círculo de jade y elige «Cruzar a la
+                            selva».
+                          </p>
+                          {address ? (
+                            <>
+                              <p>
+                                {address.slice(0, 6)}…{address.slice(-4)}
+                              </p>
+                              <button disabled={received} className="kuk-primary" onClick={collect}>
+                                {received ? 'Recompensa ya recibida' : 'Reclamar 100 XP de demo'}
+                              </button>
+                            </>
                           ) : (
                             <>
                               <button
                                 disabled={isPending || !connectors.length}
+                                className="kuk-primary"
                                 onClick={() => connect({ connector: connectors[0] })}
                               >
-                                {isPending ? 'Conectando…' : 'Conectar wallet para reclamar'}
+                                {isPending ? 'Conectando…' : 'Conectar wallet'}
                               </button>
-                              {(connectError || !connectors.length) && (
-                                <p role="alert">Conexión no disponible. Tus XP siguen pendientes.</p>
-                              )}
+                              {connectError || !connectors.length ? (
+                                <p role="alert">
+                                  Conexión no disponible o cancelada. Puedes reintentar con MetaMask en este
+                                  navegador.
+                                </p>
+                              ) : null}
                             </>
-                          ))}
-                        {pending > 0 && <p>Solo en este navegador. Sin transacciones.</p>}
-                      </section>
-                    ) : (
-                      <p>Explora la estatua, los pilares y la terraza. El calendario marca cada llama.</p>
-                    )}
-                    <label>
-                      Calidad gráfica{' '}
-                      <select
-                        value={quality}
-                        onChange={(e) => {
-                          const q = Number(e.target.value)
-                          setQuality(q)
-                          game.current?.quality(q)
-                        }}
-                      >
-                        <option value={0.65}>Ligera</option>
-                        <option value={0.85}>Media</option>
-                        <option value={1}>Alta</option>
-                      </select>
-                    </label>
-                    <button className="kuk-primary" onClick={() => setScreen(null)}>
-                      {icon('play')} Continuar
-                    </button>
-                    <button onClick={() => setScreen('collection')}>
-                      Colección · {progress.found.length}/7
-                    </button>
-                    {inside ? (
-                      <button onClick={leave}>Volver a la selva</button>
-                    ) : inJungle ? (
-                      <button onClick={() => void game.current?.travel()}>
-                        {icon('back')} Volver al templo
-                      </button>
-                    ) : (
-                      <button onClick={() => setScreen('reset')}>Repetir misión</button>
-                    )}
-                    <Link to="/">{icon('back')} Volver a la dApp</Link>
-                  </>
-                )}
-                {screen === 'reset' && (
-                  <>
-                    <h2>¿Repetir misión?</h2>
-                    <p>
-                      Se apagarán las antorchas y el cofre se cerrará. Conservarás tu colección y los XP de
-                      esta sesión. El portal se reactivará al abrir el cofre. Tu progreso en la selva se
-                      conservará.
-                    </p>
-                    <button
-                      className="kuk-primary"
-                      onClick={() => {
-                        trip.current.portal = false
-                        setPortal(false)
-                        trip.current.temple = { ...start }
-                        write(journeyKey, trip.current)
-                        save(restart(progress))
-                        game.current?.restart()
-                        notify('')
-                        setScreen(null)
-                      }}
-                    >
-                      Reiniciar aventura
-                    </button>
-                    <button onClick={() => setScreen('pause')}>Cancelar</button>
-                  </>
-                )}
-                {screen === 'chest' && (
-                  <>
-                    <h2>{opened ? 'Misión completada' : 'El cofre está sellado'}</h2>
-                    {opened ? (
-                      <>
-                        <strong>100 XP de demo</strong>
-                        <p>Solo para esta sesión. Sin transacciones ni valor real.</p>
-                        <p className="kuk-unlocked">
-                          Portal activo en la plaza. Acércate al círculo de jade y elige «Cruzar a la selva».
+                          )}
+                        </>
+                      ) : (
+                        <p>
+                          Antorchas encendidas · {progress.lit.length}/3. Busca junto a la estatua, entre los
+                          pilares y en la terraza.
                         </p>
-                        {address ? (
-                          <>
-                            <p>
-                              {address.slice(0, 6)}…{address.slice(-4)}
-                            </p>
-                            <button disabled={received} className="kuk-primary" onClick={collect}>
-                              {received ? 'Recompensa ya recibida' : 'Reclamar 100 XP de demo'}
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              disabled={isPending || !connectors.length}
-                              className="kuk-primary"
-                              onClick={() => connect({ connector: connectors[0] })}
-                            >
-                              {isPending ? 'Conectando…' : 'Conectar wallet'}
-                            </button>
-                            {connectError || !connectors.length ? (
-                              <p role="alert">
-                                Conexión no disponible o cancelada. Puedes reintentar con MetaMask en este
-                                navegador.
-                              </p>
-                            ) : null}
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <p>
-                        Antorchas encendidas · {progress.lit.length}/3. Busca junto a la estatua, entre los
-                        pilares y en la terraza.
-                      </p>
-                    )}
-                    <button onClick={() => setScreen(null)}>Seguir explorando</button>
-                  </>
-                )}
-              </section>
-            </div>
-          )}
+                      )}
+                      <button onClick={() => setScreen(null)}>Seguir explorando</button>
+                    </>
+                  )}
+                </section>
+              </div>
+            )}
         </>
       )}
     </main>

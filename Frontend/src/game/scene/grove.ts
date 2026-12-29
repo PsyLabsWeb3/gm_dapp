@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { randomAt, size, trail, type site } from './generation'
+import { randomAt, size, trail, settlement, cliff, channel, type site } from './generation'
 
 // Folded, tapering fronds. The central rib arches up and the tip drops below it.
 function frond() {
@@ -41,6 +41,8 @@ export function plantNursery() {
     block: (x: number, y: number, z: number, w: number, d: number, h: number) => void,
   ) {
     const rand = randomAt(seed + 3127, i, j)
+    const village = settlement(seed, i, j),
+      ridge = cliff(seed, i, j)
     const trunks = new T.InstancedMesh(wood, matte, 60)
     const canopy = new T.InstancedMesh(crown, matte, 180)
     const fronds = new T.InstancedMesh(leaf, green, 1480)
@@ -80,6 +82,10 @@ export function plantNursery() {
         dz = landmark ? Math.abs(z - landmark.z) : 99
       if (landmark && dx < (landmark.xp === 50 ? 8 : 4.8) && dz < (landmark.xp === 50 ? 8 : 5)) continue
       if (!i && !j && Math.abs(x) < 2.7 && z > -8 && z < 13) continue
+      if (!i && !j && Math.hypot(x - 2.35, z - 3.8) < 2.15) continue
+      if (village && x * village.side > 4.6 && x * village.side < 15 && Math.abs(z) < 11.7) continue
+      if (ridge && x * ridge.side > 6.7 && z * ridge.end > 4.25 && z * ridge.end < 12.2) continue
+      if (channel(x + i * size, z + j * size) < (k < 60 ? 6.25 : 4.6)) continue
       const y = height(x, z)
       if (k < 60) {
         if (path < 2.65) continue

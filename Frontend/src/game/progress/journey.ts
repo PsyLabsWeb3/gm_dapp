@@ -8,7 +8,7 @@ export type Journey = {
   jungle: Location
 }
 export type Prize = 10 | 25 | 50
-export type Ledger = Record<string, { xp: Prize; claimedBy?: string }>
+export type Ledger = Record<string, { xp: Prize | 20 | 30; claimedBy?: string }>
 export const journeyKey = 'gm:kukulcan:viaje:v1'
 export const ledgerKey = 'gm:kukulcan:tesoros:v1'
 export const start = { x: 0, z: 8.9, yaw: 0 }

@@ -10,7 +10,16 @@ export const bottles = {
 export const torches = ['estatua', 'pilares', 'terraza'] as const
 export type Torch = (typeof torches)[number]
 export type Bottle = keyof typeof bottles
-export type Target = Torch | Bottle | 'cofre' | 'portal' | 'tesoro' | 'parcela'
+export type Target =
+  | Torch
+  | Bottle
+  | 'cofre'
+  | 'portal'
+  | 'tesoro'
+  | 'parcela'
+  | 'habitante'
+  | 'mazorca'
+  | 'remo'
 export type Progress = { lit: Torch[]; found: Bottle[] }
 export const saveKey = 'gm:kukulcan:templo:v1'
 export const rewardKey = (address: string) => saveKey + ':xp:' + address.toLowerCase()
