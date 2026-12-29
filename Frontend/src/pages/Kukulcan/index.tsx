@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAccount, useConnect } from 'wagmi'
 import { createGame } from '../../game/scene'
@@ -15,21 +15,15 @@ import {
   type Bottle,
   type Progress,
 } from '../../game/progress'
-import {
-  journeyKey,
-  ledgerKey,
-  openTreasure,
-  redeem,
-  restoreJourney,
-  restoreLedger,
-  start,
-  tally,
-  type Ledger,
-} from '../../game/progress/journey'
+import { journeyKey, restoreJourney, start, tally } from '../../game/progress/journey'
 import './style.css'
+import { useWorld } from './useWorld'
+import { eligible, type Work } from '../../game/farm/model'
+import { stations, type Marker, type Station, type Duel, type Panel } from '../../game/farm/navigation'
+import { FarmPanel, FightHud } from './FarmPanel'
 import { BottleCollection } from './BottleCollection'
 
-type Screen = 'travelError' | 'pause' | 'chest' | 'collection' | 'reset' | null
+type Screen = 'farm' | 'travelError' | 'pause' | 'chest' | 'collection' | 'reset' | null
 type Game = ReturnType<typeof createGame>
 function icon(symbol: 'torch' | 'bottle' | 'pause' | 'play' | 'close' | 'gem' | 'back') {
   const paths = {
@@ -78,9 +72,20 @@ export default function Kukulcan() {
   const [level, setLevel] = useState(initialJourney.level)
   const inJungle = level === 'jungle'
   const [traveling, setTraveling] = useState(false)
-  const [ledger, setLedger] = useState(() => restoreLedger(browserValue(ledgerKey)))
-  const entries = useRef(ledger)
-  const { pending, claimed } = tally(ledger)
+  const { address } = useAccount()
+  const { world, owner, active, current, dispatch, warning, warn, busy, offline } = useWorld(address)
+  const { ledger } = world
+  const farm = world.farms[owner]
+  const count = useMemo(
+    () => eligible(world, initialJourney.seed, owner).length,
+    [world, initialJourney.seed, owner],
+  )
+  const [inside, setInside] = useState(false)
+  const [panel, setPanel] = useState<Panel>('land')
+  const [marker, mark] = useState<Marker | null>(null)
+  const [station, nearStation] = useState<Station | null>(null)
+  const [duel, setDuel] = useState<Duel | null>(null)
+  const { pending, claimed } = useMemo(() => tally(ledger), [ledger])
   const [loading, setLoading] = useState(0)
   const [screen, setScreen] = useState<Screen>(null)
   const [error, setError] = useState('')
@@ -92,7 +97,6 @@ export default function Kukulcan() {
   const [hint, setHint] = useState(true)
   const [stick, setStick] = useState({ x: 0, y: 0 })
   const [receipts, setReceipts] = useState<string[]>([])
-  const { address } = useAccount()
   const { connect, connectors, isPending, error: connectError } = useConnect()
   const canvas = useRef<HTMLCanvasElement>(null)
   const game = useRef<Game | null>(null)
@@ -119,13 +123,51 @@ export default function Kukulcan() {
       setStorageError(true)
     }
   }
-  const updateLedger = useCallback((change: (items: Ledger) => Ledger) => {
-    const next = change(entries.current)
-    if (next === entries.current) return
-    write(ledgerKey, next)
-    entries.current = next
-    setLedger(next)
-  }, [])
+  const panelRef = useRef(panel)
+  useLayoutEffect(() => {
+    panelRef.current = panel
+  }, [panel])
+  const lastOwner = useRef(owner)
+  const openPanel = useCallback(
+    (value: Panel) => {
+      warn('')
+      setPanel(value)
+      setScreen('farm')
+    },
+    [warn],
+  )
+  function leave() {
+    game.current?.leaveFarm()
+    setScreen(null)
+  }
+  useLayoutEffect(() => {
+    if (lastOwner.current !== owner) {
+      lastOwner.current = owner
+      if (inside) {
+        game.current?.leaveFarm()
+        setScreen(null)
+        notify('Wallet cambiada · Volviste a la selva')
+      }
+    }
+  }, [owner, inside])
+  async function send(action: Work) {
+    if (!farm || busy || !inside) return
+    const ok = await dispatch({ type: 'work', revision: farm.revision, action })
+    if (!ok) return
+    const next = current.current.farms[owner]
+    if (action.type === 'step' || action.type === 'begin') {
+      if (next.batch) openPanel('guide')
+      else openPanel('lots')
+    }
+    if (action.type === 'collect') openPanel('lots')
+  }
+  function closePanel() {
+    if (inside && !farm?.free && !duel) {
+      leave()
+      return
+    }
+    setScreen(null)
+  }
   function collect() {
     if (!address || received || !opened) return
     try {
@@ -139,13 +181,6 @@ export default function Kukulcan() {
     const journey = trip.current
     const previousTitle = document.title
     document.title = 'Kukulcán · Guerrero Maya'
-    const sync = (e: StorageEvent) => {
-      if (e.key === ledgerKey && e.newValue) {
-        entries.current = restoreLedger(e.newValue)
-        setLedger(entries.current)
-      }
-    }
-    window.addEventListener('storage', sync)
     const element = canvas.current!
     const start = requestAnimationFrame(() => {
       try {
@@ -158,16 +193,40 @@ export default function Kukulcan() {
             write(journeyKey, journey)
             setLevel(next)
           },
-          ledger: () => entries.current,
+          ledger: () => current.current.ledger,
+          farm: () => current.current.farms[active.current],
+          account: () => active.current,
+          exitFarm: () => game.current?.leaveFarm(),
+          inside: setInside,
+          panel: openPanel,
+          marker: mark,
+          nearStation,
+          duel: setDuel,
+          notice: notify,
+          result(win, revision) {
+            const owner = active.current
+            const defense = current.current.farms[owner]?.free
+            game.current?.pause(true)
+            void dispatch({ type: 'work', revision, action: { type: 'fight', win } }).then((ok) => {
+              if (owner !== active.current) return
+              if (ok) openPanel(defense ? (win ? 'saved' : 'damaged') : win ? 'won' : 'lost')
+              else {
+                setPanel('welcome')
+                setScreen('farm')
+              }
+            })
+          },
           treasure(id, xp) {
-            if (entries.current[id]) return
-            updateLedger((items) => openTreasure(items, id, xp))
-            notify(
-              (xp === 50 ? 'Cofre raro' : xp === 25 ? 'Cofre poco frecuente' : 'Cofre común') +
-                ' · +' +
-                xp +
-                ' XP',
-            )
+            if (current.current.ledger[id]) return
+            void dispatch({ type: 'chest', id, xp }).then((ok) => {
+              if (ok)
+                notify(
+                  (xp === 50 ? 'Cofre raro' : xp === 25 ? 'Cofre poco frecuente' : 'Cofre común') +
+                    ' · +' +
+                    xp +
+                    ' XP',
+                )
+            })
           },
           traveling(value) {
             setTraveling(value)
@@ -202,7 +261,14 @@ export default function Kukulcan() {
           near: setNear,
           fail: setError,
           warn: () => notify('Reintentando cargar una botella…'),
-          pause: () => setScreen((s) => (s ? null : 'pause')),
+          pause: () =>
+            setScreen((s) =>
+              s === 'farm' && !current.current.farms[active.current]?.free && panelRef.current !== 'land'
+                ? s
+                : s
+                  ? null
+                  : 'pause',
+            ),
         })
       } catch {
         setError('No se pudo iniciar la escena 3D. Comprueba la aceleración gráfica del navegador.')
@@ -216,12 +282,12 @@ export default function Kukulcan() {
     }
     const blur = () => {
       game.current?.input.reset()
+      if (game.current?.inFarm()) setScreen((s) => s || 'pause')
       setStick({ x: 0, y: 0 })
     }
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('blur', blur)
     return () => {
-      window.removeEventListener('storage', sync)
       document.title = previousTitle
       cancelAnimationFrame(start)
       document.removeEventListener('visibilitychange', visibility)
@@ -229,7 +295,7 @@ export default function Kukulcan() {
       game.current?.dispose()
       game.current = null
     }
-  }, [retry, save, updateLedger])
+  }, [retry, save, active, current, dispatch, openPanel])
   useEffect(() => {
     game.current?.pause(!!screen || !!error)
     if (screen) setStick({ x: 0, y: 0 })
@@ -255,39 +321,43 @@ export default function Kukulcan() {
     setStick({ x: (x / scale) * 32, y: (y / scale) * 32 })
   }
   const prompt =
-    near === 'portal'
-      ? 'Cruzar a la selva'
-      : near === 'tesoro'
-        ? 'Abrir tesoro'
-        : near === 'cofre'
-          ? opened
-            ? portal
-              ? 'Ver recompensa'
-              : 'Abrir cofre'
-            : 'Examinar cofre'
-          : near && near in bottles
-            ? 'Recoger botella'
-            : 'Encender antorcha'
+    near === 'parcela'
+      ? 'Ver parcela'
+      : near === 'portal'
+        ? 'Cruzar a la selva'
+        : near === 'tesoro'
+          ? 'Abrir tesoro'
+          : near === 'cofre'
+            ? opened
+              ? portal
+                ? 'Ver recompensa'
+                : 'Abrir cofre'
+              : 'Examinar cofre'
+            : near && near in bottles
+              ? 'Recoger botella'
+              : 'Encender antorcha'
   const loadingNow = loading < 100
   return (
     <main className="kuk" lang="es" aria-label="Kukulcán">
       <canvas
         key={retry}
         ref={canvas}
-        aria-label={inJungle ? 'Selva maya en 3D' : 'Templo de Kukulcán en 3D'}
+        aria-label={inside ? 'Parcela en 3D' : inJungle ? 'Selva maya en 3D' : 'Templo de Kukulcán en 3D'}
       />
       <div className="kuk-shade" />
       {loadingNow || error ? (
         <div className="kuk-veil">
           <div className="kuk-panel">
             <small>Guerrero Maya</small>
-            <h1>{inJungle ? 'La selva maya' : 'El sello del templo'}</h1>
+            <h1>{inside ? 'El palenque' : inJungle ? 'La selva maya' : 'El sello del templo'}</h1>
             {error ? (
               <>
                 <p role="alert">{error}</p>
                 <button
                   className="kuk-primary"
                   onClick={() => {
+                    setInside(false)
+                    setDuel(null)
                     setScreen(null)
                     setNear(null)
                     setError('')
@@ -312,25 +382,37 @@ export default function Kukulcan() {
       ) : (
         <>
           <header>
-            <div className="kuk-title">
+            <div className="kuk-title" hidden={!!duel}>
               <small>
-                {icon('gem')} {inJungle ? 'Nivel 2' : 'Guerrero Maya'}
+                {icon('gem')} {inside ? 'Nivel 3' : inJungle ? 'Nivel 2' : 'Guerrero Maya'}
               </small>
-              <h1>{inJungle ? 'La selva maya' : 'El sello del templo'}</h1>
+              <h1>{inside ? 'El palenque' : inJungle ? 'La selva maya' : 'El sello del templo'}</h1>
               <span>
-                {inJungle
-                  ? 'Explora las ruinas y busca tesoros'
-                  : portal
-                    ? 'Portal activo · Plaza central'
-                    : opened && received
-                      ? 'Misión completada · 100 XP de demo'
-                      : opened
-                        ? 'Regresa al cofre de la plaza'
-                        : 'Enciende las tres antorchas'}
+                {inside
+                  ? farm?.damage
+                    ? 'Reparación pendiente'
+                    : farm?.free
+                      ? 'Granja y destilería'
+                      : 'La parcela ocupada'
+                  : inJungle
+                    ? farm
+                      ? 'Tu parcela está disponible'
+                      : count >= 3
+                        ? 'Parcela disponible · 150 XP'
+                        : Math.min(3, count) + '/3 tesoros raros'
+                    : portal
+                      ? 'Portal activo · Plaza central'
+                      : opened && received
+                        ? 'Misión completada · 100 XP de demo'
+                        : opened
+                          ? 'Regresa al cofre de la plaza'
+                          : 'Enciende las tres antorchas'}
               </span>
             </div>
-            <div className="kuk-hud">
-              {inJungle ? (
+            <div className="kuk-hud" aria-hidden={!!screen} inert={!!screen}>
+              {inside ? (
+                !duel && farm?.free && <button onClick={() => openPanel('guide')}>Mi parcela</button>
+              ) : inJungle ? (
                 <button aria-label="XP de la selva" onClick={() => setScreen('pause')}>
                   {icon('gem')}
                   {pending} XP
@@ -341,16 +423,34 @@ export default function Kukulcan() {
                   {progress.lit.length}/3
                 </span>
               )}
-              <button aria-label="Colección" onClick={() => setScreen('collection')}>
-                {icon('bottle')}
-                {progress.found.length}/7
-              </button>
+              {!inside && (
+                <button aria-label="Colección" onClick={() => setScreen('collection')}>
+                  {icon('bottle')}
+                  {progress.found.length}/7
+                </button>
+              )}
               <button aria-label="Pausa" onClick={() => setScreen('pause')}>
                 {icon('pause')}
               </button>
             </div>
           </header>
-          {storageError && (
+          {inJungle && !screen && !traveling && !duel && (!inside || farm?.free) && (
+            <button className="kf-compass" onClick={() => openPanel(inside ? 'guide' : 'land')}>
+              {marker && (inside || (!farm && count < 3)) ? (
+                <>
+                  <i style={{ transform: 'rotate(' + marker.angle + 'rad)' }}>↑</i>
+                  {marker.goal} · {marker.distance} m
+                </>
+              ) : farm ? (
+                'Entrar a mi parcela →'
+              ) : count >= 3 ? (
+                'Ver parcela · 150 XP →'
+              ) : (
+                'Ver parcela'
+              )}
+            </button>
+          )}
+          {(storageError || offline) && (
             <div className="kuk-warning">Almacenamiento limitado · El avance podría perderse al salir.</div>
           )}
           <div className="kuk-feedback" role="status">
@@ -363,13 +463,23 @@ export default function Kukulcan() {
           )}
           {!screen && !traveling && (
             <>
-              {near && (
+              {inside && duel && <FightHud duel={duel} hit={(key) => game.current?.strike(key)} />}
+              {inside && station && !duel && (
+                <button
+                  className="kuk-action"
+                  onClick={() => (station === 'exit' ? leave() : game.current?.act())}
+                >
+                  <kbd>E</kbd>
+                  {station === 'exit' ? 'Volver a la selva' : stations[station][2]}
+                </button>
+              )}
+              {!inside && near && (
                 <button className="kuk-action" onClick={() => game.current?.act()}>
                   <kbd>E</kbd>
                   {prompt}
                 </button>
               )}
-              {hint && !near && (
+              {!inside && hint && !near && (
                 <div className="kuk-hints">
                   <span>
                     <kbd>W A S D</kbd> Mover
@@ -401,25 +511,65 @@ export default function Kukulcan() {
               >
                 <span style={{ transform: 'translate(' + stick.x + 'px,' + stick.y + 'px)' }} />
               </button>
-              <button
-                className="kuk-run"
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId)
-                  if (game.current) game.current.input.run = true
-                }}
-                onLostPointerCapture={() => {
-                  if (game.current) game.current.input.run = false
-                }}
-              >
-                Correr
-              </button>
-              {hint && <span className="kuk-touch">Desliza para mirar</span>}
+              {!duel && (
+                <button
+                  className="kuk-run"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    if (game.current) game.current.input.run = true
+                  }}
+                  onLostPointerCapture={() => {
+                    if (game.current) game.current.input.run = false
+                  }}
+                >
+                  Correr
+                </button>
+              )}
+              {hint && !inside && <span className="kuk-touch">Desliza para mirar</span>}
             </>
           )}
           {screen === 'collection' && (
             <BottleCollection found={progress.found} onResume={() => setScreen(null)} />
           )}
-          {screen && screen !== 'collection' && (
+          {screen === 'farm' && (
+            <FarmPanel
+              key={owner + panel}
+              owner={owner}
+              panel={panel}
+              farm={farm}
+              count={count}
+              busy={busy}
+              offline={offline}
+              warning={warning}
+              open={openPanel}
+              send={send}
+              enter={() => void game.current?.enterFarm()}
+              leave={leave}
+              close={closePanel}
+              buy={() => {
+                if (!busy && owner && count >= 3) void dispatch({ type: 'buy', seed: initialJourney.seed })
+              }}
+              fight={() => {
+                game.current?.fight()
+                setScreen(null)
+              }}
+              walk={(s) => game.current?.visit(s)}
+              connect={
+                <>
+                  <button
+                    disabled={isPending || !connectors.length}
+                    onClick={() => connect({ connector: connectors[0] })}
+                  >
+                    {isPending ? 'Conectando…' : 'Conectar wallet'}
+                  </button>
+                  {(connectError || !connectors.length) && (
+                    <p>Conexión no disponible. Conservas tus tesoros.</p>
+                  )}
+                </>
+              }
+            />
+          )}
+          {screen && screen !== 'collection' && screen !== 'farm' && (
             <div className="kuk-veil">
               <section role="dialog" aria-modal="true" aria-label="Menú de aventura" className="kuk-panel">
                 <button className="kuk-close" aria-label="Cerrar" onClick={() => setScreen(null)}>
@@ -442,7 +592,21 @@ export default function Kukulcan() {
                 {screen === 'pause' && (
                   <>
                     <h2>En pausa</h2>
-                    {inJungle || portal ? (
+                    {inJungle && !inside && (
+                      <button className="kuk-primary" onClick={() => openPanel('land')}>
+                        {farm ? 'Mi parcela' : 'Parcela · ' + Math.min(count, 3) + '/3 raros'}
+                      </button>
+                    )}
+                    {inside ? (
+                      duel ? (
+                        <p>Combate en pausa · F ataca, Espacio esquiva y Q activa Viento.</p>
+                      ) : (
+                        <>
+                          <button onClick={() => openPanel('guide')}>Mi parcela</button>
+                          <button onClick={() => openPanel('lots')}>Mis lotes</button>
+                        </>
+                      )
+                    ) : inJungle || portal ? (
                       <section className="kuk-rewards">
                         <small>Selva maya · XP de demo</small>
                         <strong>{pending} XP pendientes</strong>
@@ -450,13 +614,14 @@ export default function Kukulcan() {
                           {Object.keys(ledger).length === 1
                             ? '1 cofre abierto'
                             : Object.keys(ledger).length + ' cofres abiertos'}{' '}
-                          · {claimed} XP reclamados
+                          · {claimed} XP históricos · {Object.keys(world.spent).length * 50} XP usados
                         </p>
                         {pending > 0 &&
                           (address ? (
                             <button
                               className="kuk-primary"
-                              onClick={() => updateLedger((items) => redeem(items, address))}
+                              disabled={busy || offline}
+                              onClick={() => void dispatch({ type: 'claim' })}
                             >
                               Reclamar {pending} XP · {address.slice(0, 6)}…{address.slice(-4)}
                             </button>
@@ -499,7 +664,9 @@ export default function Kukulcan() {
                     <button onClick={() => setScreen('collection')}>
                       Colección · {progress.found.length}/7
                     </button>
-                    {inJungle ? (
+                    {inside ? (
+                      <button onClick={leave}>Volver a la selva</button>
+                    ) : inJungle ? (
                       <button onClick={() => void game.current?.travel()}>
                         {icon('back')} Volver al templo
                       </button>

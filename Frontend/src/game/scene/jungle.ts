@@ -1,3 +1,5 @@
+import { createPortal } from './portal'
+import { gate } from '../farm/navigation'
 import * as T from 'three'
 import { type Ledger, type Location } from '../progress/journey'
 import { randomAt, size, step, trail, site, sector, sectorKey, surface } from './generation'
@@ -5,6 +7,10 @@ import { plantNursery } from './grove'
 
 export function createJungle(assets: Map<string, T.Group>, seed: number, mobile: boolean) {
   const scene = new T.Scene()
+  const entry = createPortal()
+  entry.group.scale.setScalar(0.69)
+  entry.group.visible = true
+  scene.add(entry.group)
   const fog = new T.Fog(0xb2cf9b, 9, mobile ? 32 : 45)
   scene.fog = fog
   scene.background = fog.color
@@ -225,6 +231,9 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     // Spread the outer, fog-covered ring across frames.
     const next = queue.shift()
     if (next) mount(...next)
+    entry.group.position.set(gate.x - ox, land.height(gate.x, gate.z) + 1.28, gate.z - oz)
+    entry.group.visible = Math.abs(ox) < 50 && Math.abs(oz) < 50
+    if (entry.group.visible) entry.animate(t)
     flies.position.copy(p)
     flies.rotation.y = t * 0.018
     flies.position.y += 0.32 * Math.sin(t)
@@ -256,6 +265,13 @@ export function createJungle(assets: Map<string, T.Group>, seed: number, mobile:
     dispose() {
       for (const c of chunks.values()) c.dispose()
       chunks.clear()
+      entry.group.traverse((o) => {
+        if (o instanceof T.Mesh || o instanceof T.Points) {
+          o.geometry.dispose()
+          o.material.dispose()
+          if (o instanceof T.InstancedMesh) o.dispose()
+        }
+      })
       nursery.dispose()
       grass.dispose()
       gem.dispose()

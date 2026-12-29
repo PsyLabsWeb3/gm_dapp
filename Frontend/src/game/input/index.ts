@@ -1,8 +1,14 @@
-export function controls(canvas: HTMLCanvasElement, interact: () => void, pause: () => void) {
+export function controls(
+  canvas: HTMLCanvasElement,
+  interact: () => void,
+  pause: () => void,
+  strike: (key: 'attack' | 'wind' | 'dodge') => boolean,
+) {
   const keys = new Set<string>()
   const ac = new AbortController()
   const opts = { signal: ac.signal }
   let drag: number | undefined
+  let travel = 0
   let lastX = 0,
     lastY = 0
   const input = {
@@ -31,6 +37,10 @@ export function controls(canvas: HTMLCanvasElement, interact: () => void, pause:
     'keydown',
     (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (e.code === 'KeyF') strike('attack')
+      if (e.code === 'KeyQ') strike('wind')
+      if (e.code === 'Space' && strike('dodge')) e.preventDefault()
       keys.add(e.code)
       if (e.code === 'KeyE') interact()
       if (e.code === 'Escape') pause()
@@ -44,6 +54,7 @@ export function controls(canvas: HTMLCanvasElement, interact: () => void, pause:
       if (drag !== undefined) return
       canvas.setPointerCapture(e.pointerId)
       drag = e.pointerId
+      travel = 0
       lastX = e.clientX
       lastY = e.clientY
     },
@@ -53,10 +64,18 @@ export function controls(canvas: HTMLCanvasElement, interact: () => void, pause:
     'pointermove',
     (e) => {
       if (e.pointerId !== drag) return
+      travel += Math.hypot(e.clientX - lastX, e.clientY - lastY)
       input.yaw -= (e.clientX - lastX) * 0.006
       input.pitch = Math.max(0.04, Math.min(1.12, input.pitch + (e.clientY - lastY) * 0.005))
       lastX = e.clientX
       lastY = e.clientY
+    },
+    opts,
+  )
+  canvas.addEventListener(
+    'pointerup',
+    (e) => {
+      if (e.pointerId === drag && travel < 6 && e.button === 0) strike('attack')
     },
     opts,
   )

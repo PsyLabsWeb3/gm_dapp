@@ -61,12 +61,12 @@ function icon(name: keyof typeof paths) {
   )
 }
 
-function BottleInspector({ id }: { id: Bottle }) {
+export function BottleStudio({ id }: { id: Bottle }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef<ReturnType<typeof bottleView> | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
-  const label = labels[id]
+
   useEffect(() => {
     const start = requestAnimationFrame(() => {
       try {
@@ -87,55 +87,61 @@ function BottleInspector({ id }: { id: Bottle }) {
     }
   }, [id, attempt])
   return (
-    <div className="kuk-detail">
-      <div className="kuk-studio">
-        <div className="kuk-view">
-          <canvas
-            key={attempt}
-            ref={canvas}
-            tabIndex={0}
-            aria-label={bottles[id] + ' en 3D. Usa las flechas para girar y desplazar la botella.'}
-            onKeyDown={(e) => {
-              const actions: Record<string, () => void> = {
-                ArrowLeft: () => view.current?.move(-0.25, 0),
-                ArrowRight: () => view.current?.move(0.25, 0),
-                ArrowUp: () => view.current?.move(0, 0.1),
-                ArrowDown: () => view.current?.move(0, -0.1),
-              }
-              if (actions[e.key]) {
-                e.preventDefault()
-                actions[e.key]()
-              }
-            }}
-          />
-          {status === 'loading' && <span role="status">Cargando botella…</span>}
-          {status === 'error' && (
-            <div role="alert">
-              <p>No se pudo cargar el modelo 3D.</p>
-              <button
-                onClick={() => {
-                  setStatus('loading')
-                  setAttempt(attempt + 1)
-                }}
-              >
-                Reintentar
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="kuk-zoom">
-          <button aria-label="Alejar" onClick={() => view.current?.zoom(1 / 1.5)}>
-            {icon('minus')}
-          </button>
-          <button aria-label="Restablecer vista" onClick={() => view.current?.reset()}>
-            {icon('reset')}
-          </button>
-          <button aria-label="Acercar" onClick={() => view.current?.zoom(1.5)}>
-            {icon('plus')}
-          </button>
-        </div>
-        <p>Arrastra para girar</p>
+    <div className="kuk-studio">
+      <div className="kuk-view">
+        <canvas
+          key={attempt}
+          ref={canvas}
+          tabIndex={0}
+          aria-label={bottles[id] + ' en 3D. Usa las flechas para girar y desplazar la botella.'}
+          onKeyDown={(e) => {
+            const actions: Record<string, () => void> = {
+              ArrowLeft: () => view.current?.move(-0.25, 0),
+              ArrowRight: () => view.current?.move(0.25, 0),
+              ArrowUp: () => view.current?.move(0, 0.1),
+              ArrowDown: () => view.current?.move(0, -0.1),
+            }
+            if (actions[e.key]) {
+              e.preventDefault()
+              actions[e.key]()
+            }
+          }}
+        />
+        {status === 'loading' && <span role="status">Cargando botella…</span>}
+        {status === 'error' && (
+          <div role="alert">
+            <p>No se pudo cargar el modelo 3D.</p>
+            <button
+              onClick={() => {
+                setStatus('loading')
+                setAttempt(attempt + 1)
+              }}
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
       </div>
+      <div className="kuk-zoom">
+        <button aria-label="Alejar" onClick={() => view.current?.zoom(1 / 1.5)}>
+          {icon('minus')}
+        </button>
+        <button aria-label="Restablecer vista" onClick={() => view.current?.reset()}>
+          {icon('reset')}
+        </button>
+        <button aria-label="Acercar" onClick={() => view.current?.zoom(1.5)}>
+          {icon('plus')}
+        </button>
+      </div>
+      <p>Arrastra para girar</p>
+    </div>
+  )
+}
+function BottleInspector({ id }: { id: Bottle }) {
+  const label = labels[id]
+  return (
+    <div className="kuk-detail">
+      <BottleStudio id={id} />
       <div className="kuk-specs">
         <small>Guerrero Maya</small>
         <h2 id="collection-title">{bottles[id]}</h2>

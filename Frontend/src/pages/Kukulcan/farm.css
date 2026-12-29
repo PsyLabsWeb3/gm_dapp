@@ -1,0 +1,364 @@
+.kuk .kf-compass {
+  position: absolute;
+  left: max(var(--space), env(safe-area-inset-left));
+  top: calc(max(var(--space), env(safe-area-inset-top)) + 120px);
+  color: var(--gold);
+  font-size: 14px;
+  box-shadow: 0 4px 20px #001d2233;
+}
+.kf-compass i {
+  font: normal 24px Georgia;
+  color: var(--jade);
+  display: inline-block;
+  line-height: 1;
+}
+.kuk .kf-panel {
+  width: min(594px, 100%);
+  padding-inline: clamp(16px, 3vw, 34px);
+  background:
+    radial-gradient(circle at 18% 0, #205552, transparent 50%), linear-gradient(150deg, #113a3a, #071e23 80%);
+  scrollbar-color: #668b7d transparent;
+}
+.kuk .kf-wide {
+  width: min(820px, 100%);
+}
+.kf-panel fieldset,
+.kf-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.kuk .kf-panel .kuk-close {
+  font-size: 25px;
+  padding: 4px;
+  width: 44px;
+}
+.kuk .kf-panel button,
+.kuk .kf-panel a {
+  touch-action: pan-y;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.kuk .kf-panel button:disabled {
+  opacity: 0.54;
+}
+.kuk .kf-panel button:focus-visible,
+.kuk .kf-controls button:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: 2px;
+}
+.kuk .kf-panel p {
+  line-height: 1.55;
+  margin: 0;
+}
+.kuk .kf-panel [role='alert'] {
+  color: #ffb398;
+}
+.kf-card,
+.kf-deed {
+  padding: 16px;
+  border-radius: 16px;
+  background: #061c204f;
+  border: 1px solid #8aded633;
+  overflow-wrap: anywhere;
+}
+.kf-card b,
+.kf-grid b,
+.kf-card [role='status'] {
+  color: var(--jade);
+}
+.kf-card span,
+.kf-grid button {
+  font-size: 14px;
+}
+.kf-steps,
+.kf-inventory,
+.kf-row,
+.kf-gems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+.kf-row button,
+.kf-row a {
+  flex: 1 auto;
+}
+.kf-row a {
+  text-decoration: none;
+}
+.kf-panel nav {
+  border-top: 1px solid #c1d8a12b;
+  padding-top: 14px;
+}
+.kuk .kf-next,
+.kf-panel nav button {
+  color: var(--jade);
+  border-color: #91e9c152;
+}
+.kf-inventory span,
+.kf-steps span {
+  font-size: 13px;
+  padding: 6px 10px;
+  background: #001d245e;
+  border-radius: 8px;
+  color: var(--gold);
+}
+.kf-steps .built {
+  background: #347664;
+  color: white;
+}
+.kf-grid,
+.kf-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.kf-grid button {
+  flex-direction: column;
+  padding: 10px 6px;
+  gap: 4px;
+}
+.kf-panel form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kf-panel input,
+.kf-panel select {
+  max-width: 68%;
+  background: #061e24;
+  color: #fff7dc;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  min-width: 0;
+}
+.kf-panel input {
+  max-width: 100%;
+  flex: 1 1 110px;
+  user-select: text;
+  touch-action: auto;
+}
+.kf-panel label {
+  gap: 8px;
+}
+.kf-deed {
+  background:
+    radial-gradient(ellipse at 50% 58%, #30585666, #041b23aa),
+    repeating-linear-gradient(45deg, #cfaf6a24 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(-45deg, #cfaf6a24 0 1px, transparent 1px 18px);
+  display: grid;
+  gap: 13px;
+  padding: 22px;
+}
+.kuk .kf-deed strong {
+  font-size: clamp(29px, 5vw, 42px);
+}
+.kf-gems {
+  gap: 25px;
+  padding: 7px;
+}
+.kf-gems i {
+  display: block;
+  width: 19px;
+  height: 19px;
+  transform: rotate(45deg);
+  border: 1px solid var(--gold);
+  outline: 1px solid #ffd98766;
+  outline-offset: 4px;
+}
+.kf-gems .lit {
+  background: linear-gradient(135deg, #e6adff, #9444de);
+  box-shadow: 0 0 16px #c873ff;
+}
+.kf-life {
+  pointer-events: none;
+  position: absolute;
+  top: max(24px, env(safe-area-inset-top));
+  width: min(560px, 72vw);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  text-align: center;
+}
+.kf-life div,
+.kf-life b {
+  background: #052429e3;
+  border-radius: 14px;
+  padding: 10px 14px;
+  border: 1px solid #ffe69c47;
+}
+.kf-life progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  accent-color: #5defbd;
+  margin-top: 5px;
+}
+.kf-life div + div progress {
+  accent-color: #ff785f;
+}
+.kf-life b {
+  grid-column: 1/-1;
+  justify-self: center;
+  color: var(--gold);
+  font-size: 14px;
+}
+.kf-controls {
+  position: absolute;
+  bottom: max(32px, env(safe-area-inset-bottom));
+  right: max(var(--space), env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kuk .kf-controls button {
+  min-width: 112px;
+  height: 56px;
+  font-size: 15px;
+}
+.kuk .kf-controls button:last-child {
+  background: var(--gold);
+  color: #092427;
+  font-weight: bold;
+}
+.kf-controls button:disabled {
+  pointer-events: none;
+}
+.kuk .kf-controls kbd {
+  color: inherit;
+  border-color: currentColor;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .kuk .kf-compass {
+    font-size: 12px;
+    top: calc(max(var(--space), env(safe-area-inset-top)) + 88px);
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+  .kf-life {
+    left: 12px;
+    transform: none;
+    top: max(15px, env(safe-area-inset-top));
+    font-size: 12px;
+    width: min(490px, calc(100vw - 85px));
+  }
+  .kf-life div,
+  .kf-life b {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .kf-controls {
+    display: grid;
+    grid-template-columns: repeat(2, 76px);
+    gap: 8px;
+  }
+  .kuk .kf-controls button {
+    min-width: 0;
+    padding: 7px;
+    font-size: 13px;
+    border-radius: 20px;
+  }
+  .kuk .kf-controls button:last-child {
+    grid-column: 1/-1;
+  }
+  .kf-grid button,
+  .kuk .kf-panel button {
+    font-size: 14px;
+  }
+  .kf-panel select,
+  .kf-panel input {
+    font-size: 16px;
+  }
+  .kf-panel .kuk-detail {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .kf-panel .kuk-view {
+    height: 260px;
+  }
+}
+@media (max-width: 420px) {
+  .kuk .kf-compass {
+    top: calc(max(var(--space), env(safe-area-inset-top)) + 108px);
+  }
+  .kf-pair {
+    grid-template-columns: 1fr;
+  }
+  .kf-inventory {
+    gap: 4px;
+  }
+  .kf-inventory span {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 490px) {
+  .kuk .kf-compass {
+    top: 96px;
+  }
+  .kf-controls {
+    bottom: 14px;
+  }
+  .kf-panel .kuk-view {
+    height: 170px;
+  }
+}
+
+.kuk-title[hidden] + .kuk-hud {
+  margin-left: auto;
+}
+.kf-life progress {
+  appearance: none;
+  border: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #2f4440;
+}
+.kf-life progress::-webkit-progress-bar {
+  background: #2f4440;
+}
+.kf-life progress::-webkit-progress-value {
+  background: #5ceaca;
+}
+.kf-life div + div progress::-webkit-progress-value {
+  background: #ff795b;
+}
+
+.kf-meter {
+  position: relative;
+  overflow: hidden;
+  height: 15px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #081c24 30%, #258577 30% 70%, #081c24 70%);
+}
+.kf-meter i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: #ffda91;
+  animation: kf-beat 1.25s linear infinite alternate;
+}
+@keyframes kf-beat {
+  to {
+    left: calc(100% - 5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kf-meter i {
+    animation: none;
+    left: 50%;
+  }
+}

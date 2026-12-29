@@ -1,6 +1,6 @@
-# Kukulcán · El sello del templo y la selva maya
+# Kukulcán · El templo, la selva y el palenque
 
-La aventura se abre desde **Jugar** en la dApp o en la ruta `/jugar/kukulcan`. No hace falta conectar una wallet para jugar. El reclamo de 100 XP es una simulación local. No acredita tokens ni modifica el inventario.
+La aventura se abre desde **Game** en la dApp o en la ruta `/jugar/kukulcan`. No hace falta conectar una wallet para jugar. El reclamo de 100 XP es una simulación local. No acredita tokens ni modifica el inventario.
 
 ## Ejecutar la demo
 
@@ -32,19 +32,43 @@ Explora los senderos. El primer claro tiene una ruina con un cofre. Usa **Abrir 
 
 En pausa, conecta la wallet y reclama los XP pendientes juntos. Cancelar la conexión conserva el saldo. Para salir de la selva elige **Volver al templo**. El portal te permitirá continuar donde te quedaste.
 
+## Nivel 3 · El claro de jade
+
+1. **Tres tesoros.** La brújula de la selva indica un cofre raro aún cerrado y la distancia en el mundo. Abre tres de 50 XP en templos distintos. Ni los 100 XP de la plaza ni los cofres comunes o poco frecuentes cuentan. El acceso está en el portal de la entrada, el objetivo de la brújula y la pausa.
+2. **Parcela.** Conecta la wallet y confirma el canje de 150 XP. Se toman primero los raros ya reclamados por esa cuenta y después los pendientes de la misma selva. Los sobrantes quedan disponibles. El NFT es una simulación local, sin contratos, firmas, gas ni tokens. La compra concede un derecho de entrada permanente en este navegador, incluso tras perder.
+3. **Liberación.** Ataca cerca con F, clic o Atacar. Esquiva con Espacio cuando se marque el suelo. Usa Q o Viento para disipar las sombras de la segunda fase. La cámara sigue al nahual. Puedes reintentar sin pagar. Para salir usa el portal de la parcela o la pausa. Cambiar o desconectar la wallet devuelve al personaje a la selva.
+4. **Cultivo y taller.** Sigue la flecha, acércate y presiona E, o usa los accesos de **Mi parcela**. Recoge cinco ramas y tres piedras, fabrica la coa y cosecha el Espadín maduro. Hay seis surcos y suministro renovable cada 45 segundos. Investiga más magueyes e instala riego para reducir un 25 % el tiempo de las siguientes siembras. Cada planta muestra cinco etapas y sigue creciendo al salir.
+5. **Primer lote.** En Agaves elige la planta y la clase, inicia la jima y sigue las estaciones hasta etiquetar la botella. Las pistas permiten repetir sin perder el lote. En molienda puedes seguir el ritmo o alternar los lados sin límite de tiempo. En **Mis lotes** gira y amplía el envase, renombra tu ficha o compara dos lotes. Se usan los modelos de Joven y Reposado como referencia visual. Se mantiene aparte la colección de siete botellas.
+6. **Automatización.** Cada etapa manual enseña su plano. En el taller instala las seis mejoras para habilitar el primer pedido y completa tres lotes para ampliar la cola a tres. Cada pedido reserva una piña por lote y una rama adicional por Reposado. Joven tarda 10 minutos y Reposado 15. La cola avanza por fechas consecutivas, incluso sin la pestaña abierta. **Recoger lotes listos** entrega una sola vez los pedidos terminados.
+7. **Defensa.** Después del primer lote, cada 4 a 7 minutos activos en el claro puede aparecer un ataque con 12 segundos de aviso. También puedes iniciarlo desde la guía. Pausar o salir suspende los ataques. Ganar da materiales y perder daña la cerca o el molino. Reparar en el taller cuesta dos ramas y una piedra. Los cultivos siguen creciendo. Con el molino dañado se detiene el trabajo en cola y se pueden retirar los lotes ya terminados.
+8. **Verificación.** Ejecuta `node --experimental-strip-types --test tests/*.test.mjs`, `npm run lint` y `npm run build`. Prueba la compra en dos pestañas, un cambio de wallet, una derrota, el primer lote, el riego y la recogida tras recargar. Usa un perfil de prueba para simular el paso del tiempo.
+
+| Agave | Tiempo base del juego |
+|---|---:|
+| Espadín | 15 min |
+| Barril | 30 min |
+| Cuishe | 60 min |
+| Tobalá | 2 h |
+| Tepeztate | 4 h |
+| Jabalí | 6 h |
+
+El códice distingue nombres locales, especies, categorías y clases. Incluye referencias de [CONABIO](https://www.biodiversidad.gob.mx/diversidad/alimentos/magueyes), el [apéndice sobre agaves de Oaxaca](https://www.mdpi.com/3042-4526/2/2/20) y los [apartados 4.2 y 4.5 de la NOM-070](https://dof.gob.mx/normasOficiales/6437/seeco11_C/seeco11_C.html). Los tiempos y la representación del taller son convenciones de juego.
+
 ## Qué se conserva
 
 - El navegador guarda las antorchas y la colección en `gm:kukulcan:templo:v1`. Repetir la misión cierra el portal hasta volver a abrir el cofre. Se conservan las botellas y el avance de la selva.
 - `gm:kukulcan:viaje:v1` conserva el nivel, el estado del portal, la semilla y las coordenadas y orientación de cámara de cada nivel. La partida se guarda automáticamente durante el recorrido, al pausar, al cambiar de nivel y al ocultar la pestaña. Si el punto guardado está ocupado, se busca una posición libre cercana.
-- `gm:kukulcan:tesoros:v1` registra cada tesoro, su valor y la dirección que lo reclamó. La recompensa de un cofre abierto no se repite al regenerarse su sector, recargar la partida o cambiar de dirección.
+- La primera carga importa el historial de `gm:kukulcan:tesoros:v1` a IndexedDB, en `gm:kukulcan:finca:v1`. En adelante, cada transacción actualiza los tesoros, sus canjes y las fincas en una sola operación. Cada dirección tiene su inventario, cultivos, pedidos y lotes. La exploración es común. La recompensa de un cofre abierto no se repite al regenerarse su sector, recargar la partida o cambiar de dirección.
 - Los 100 XP del templo siguen siendo independientes y se registran por dirección en `sessionStorage` durante la sesión de la pestaña. Todos los XP son de demostración. La conexión usa Wagmi sin solicitar firmas ni enviar transacciones.
-- Los datos de la aventura se guardan en `localStorage` para el navegador y origen actuales. Borrar los datos, cambiar de dispositivo o abrir otro puerto puede iniciar una partida aparte. Si el almacenamiento está bloqueado, se muestra un aviso y se puede seguir jugando en memoria.
+- Los puntos de retorno se guardan en `localStorage`. Al reabrir se recupera el recorrido público. Tras entrar de nuevo con la misma cuenta se restaura la posición de su finca liberada. El duelo siempre comienza en un punto seguro. Borrar los datos, cambiar de dispositivo o abrir otro puerto puede iniciar una partida aparte. Si el almacenamiento está bloqueado, se muestra un aviso y se puede seguir explorando en memoria. El canje requiere IndexedDB. Los datos son locales y editables, sin valor económico ni sincronización entre dispositivos.
 
 ## Estructura
 
 La ruta carga el juego bajo demanda. `src/pages/Kukulcan` muestra la interfaz en español y conecta con Wagmi. `src/game/scene` crea la escena, cámara, animaciones, terreno, obstáculos y recursos de Three.js. `src/game/input` gestiona los controles. `src/game/progress` contiene las reglas de la misión, el guardado y el reclamo temporal. Las botellas se cargan por proximidad.
 
 La selva se carga al cruzar o reanudar el segundo nivel. `generation.ts` reproduce el suelo y los hallazgos de cada sector a partir de la semilla. `jungle.ts` mantiene hasta 25 sectores de 32 unidades y desplaza el origen de dibujo al cruzar las fronteras. `grove.ts` comparte geometrías de vegetación entre instancias. La cuadrícula del terreno y las colisiones usan las mismas diagonales de los triángulos. El módulo `progress/journey.ts` valida el guardado y calcula las recompensas.
+
+El módulo `game/farm/model.ts` define el canje, las recetas y la progresión. `store.ts` serializa las operaciones y `useWorld.ts` sincroniza pestañas por versión. La capa de demo debe sustituirse por una validación de propiedad y recompensas antes de habilitar activos reales. El claro se carga bajo demanda en `hacienda.ts`, comparte el renderizador y el rig del juego y usa `clearing.ts` y `nahual.ts` para el entorno y el combate.
 
 ## Recursos editables
 

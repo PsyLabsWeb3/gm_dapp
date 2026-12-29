@@ -10,7 +10,9 @@ import { buildMap, essential } from './map'
 import { floor, playerRadius, walkable } from './terrain'
 import { valley } from './valley'
 
-type Events = {
+import type { hacienda, FarmEvents } from './hacienda'
+import { gate, nearest, compass, type Strike, type Station } from '../farm/navigation'
+type Events = FarmEvents & {
   journey: Journey
   ledger: () => Ledger
   treasure: (id: string, xp: Prize) => void
@@ -32,7 +34,7 @@ export function disposeAll(objects: T.Object3D[]) {
     root.traverse((o) => {
       if (o instanceof T.InstancedMesh) resources.add(o)
       if (o instanceof T.SkinnedMesh) resources.add(o.skeleton)
-      if (!(o instanceof T.Mesh || o instanceof T.Points)) return
+      if (!(o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Sprite)) return
       resources.add(o.geometry)
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         resources.add(m)
@@ -55,6 +57,10 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     time = 0,
     until = 0,
     frame = 0
+  let farm: ReturnType<typeof hacienda> | undefined
+  let farmOwner = ''
+  let inside = false,
+    guideAt = 0
   let jungle: ReturnType<typeof createJungle> | undefined
   let treasure: ReturnType<NonNullable<typeof jungle>['animate']>
   let level: Level = 'temple'
@@ -102,6 +108,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     canvas,
     () => act(),
     () => events.pause(),
+    strike,
   )
   const loader = new GLTFLoader()
   let clips: T.AnimationClip[] = []
@@ -149,7 +156,20 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     events.near(null)
   }
   reset()
+  function strike(key: Strike) {
+    if (!ready || paused || traveling || !inside || !farm?.battle.active) return false
+    farm.battle.strike(key, input.yaw)
+    return true
+  }
   function act() {
+    if (inside) {
+      if (!paused && !traveling) farm?.act()
+      return
+    }
+    if (target === 'parcela' && !paused && !traveling) {
+      events.panel('land')
+      return
+    }
     if (paused || traveling || !ready || !target || until > time) return
     if (target === 'portal') {
       if (journey.portal) void travel()
@@ -181,10 +201,10 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   const ray = new T.Ray()
   const clamp = T.MathUtils.clamp
   function activeForest() {
-    return level === 'jungle' ? jungle : undefined
+    return !inside && level === 'jungle' ? jungle : undefined
   }
   function height(x: number, z: number) {
-    return activeForest()?.height(x, z) ?? floor(x, z)
+    return inside ? 0 : (activeForest()?.height(x, z) ?? floor(x, z))
   }
   function openAt(x: number, z: number, forest: ReturnType<typeof createJungle> | undefined) {
     if (!forest && (Math.abs(x) > 11.65 || z > 11.72 || z < -11.02 || !walkable(x, z))) return false
@@ -198,11 +218,17 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     return true
   }
   function move(x: number, z: number) {
+    if (inside) return farm?.move(x, z)
     if (openAt(x, z, activeForest())) playerPos.set(x, height(x, z), z)
   }
   let savedAt = 0
   function checkpoint() {
     if (!ready || traveling) return
+    if (inside) {
+      if (farmOwner === events.account()) farm?.savePosition()
+      savedAt = time
+      return
+    }
     const point = activeForest()?.location(playerPos, input.yaw) ?? {
       x: playerPos.x,
       z: playerPos.z,
@@ -258,7 +284,52 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     }
     arrive('jungle', journey.jungle)
   }
+  function leaveFarm() {
+    if (!inside) return
+    checkpoint()
+    inside = false
+    farm?.reset()
+    events.inside(false)
+    arrive('jungle', journey.jungle)
+    guideAt = 0
+  }
+  async function enterFarm() {
+    const owner = events.account()
+    const deed = events.farm()?.acquired
+    if (traveling || !ready || inside || level !== 'jungle' || !deed) return
+    checkpoint()
+    traveling = true
+    events.traveling(true)
+    try {
+      const { hacienda } = await import('./hacienda')
+      if (dead || events.account() !== owner || events.farm()?.acquired !== deed) return
+      farm ??= hacienda(assets, mobile, player, motion!, input, events)
+      reset()
+      farm.reset()
+      farmOwner = owner
+      farm.resume()
+      farm.world.scene.add(player, light, light.target, skyLight, fill)
+      camera.far = 95
+      camera.updateProjectionMatrix()
+      inside = true
+      events.inside(true)
+      events.panel('welcome')
+    } catch {
+      if (!dead) {
+        inside = false
+        arrive('jungle', journey.jungle)
+        events.notice('No se pudo cargar la parcela. Inténtalo de nuevo desde la selva.')
+      }
+    } finally {
+      traveling = false
+      if (!dead) events.traveling(false)
+    }
+  }
   async function travel() {
+    if (inside) {
+      leaveFarm()
+      return
+    }
     if (traveling || !ready) return
     checkpoint()
     input.reset()
@@ -317,12 +388,24 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       treasure = forest.animate(time, playerPos, events.ledger(), dt)
       light.target.position.copy(playerPos)
       light.position.copy(playerPos).add(lightOffset)
+      if (time >= guideAt) {
+        const location = forest.location(playerPos, angle)
+        const rare = nearest(location, journey.seed, events.ledger())
+        events.marker(rare ? { ...compass(location, rare), goal: 'Cofre raro' } : null)
+        guideAt = time + 0.22
+      }
+    } else if (inside && farm) {
+      farm.animate(time, dt)
+      light.target.position.set(0, 0, 0)
+      light.position.copy(lightOffset)
     } else map.animate(time, playerPos, state, dt)
     if (time - savedAt > 1.2) checkpoint()
     let closest: Target | null = null,
       distance = 2.25
-    if (forest) closest = treasure ? 'tesoro' : null
-    else
+    if (forest) {
+      const loc = forest.location(playerPos, angle)
+      closest = treasure ? 'tesoro' : Math.hypot(loc.x - gate.x, loc.z - gate.z) < 2.35 ? 'parcela' : null
+    } else if (!inside)
       for (const [id, v] of map.points) {
         if (state.lit.includes(id as Torch) || state.found.includes(id as Bottle)) continue
         const d = playerPos.distanceTo(v)
@@ -337,18 +420,25 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     }
     center.copy(playerPos)
     center.y += 1.44
-    dir.set(
-      Math.sin(angle) * Math.cos(input.pitch),
-      Math.sin(input.pitch),
-      Math.cos(angle) * Math.cos(input.pitch),
-    )
+    if (inside && farm?.battle.active) {
+      const foe = farm.battle.enemy.position
+      const facing = Math.atan2(playerPos.x - foe.x, playerPos.z - foe.z)
+      // Frame the duel obliquely so the player cannot hide the attack tell.
+      const delta = facing + (camera.aspect < 1 ? 0.55 : 0.93) - input.yaw
+      input.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-6 * dt))
+      center.lerp(foe, Math.min(0.46, 1.45 / Math.max(1, foe.distanceTo(playerPos))))
+      center.y = 1.06
+    }
+    const pitch = inside && farm?.battle.active ? clamp(input.pitch, 0.5, 0.92) : input.pitch
+    dir.set(Math.sin(input.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(input.yaw) * Math.cos(pitch))
     ray.set(center, dir)
     let length = (camera.aspect < 1 ? 5.3 : 4.7) * input.zoom
+    if (inside && farm?.battle.active) length = camera.aspect < 1 ? 6.9 : 6.1
     const edgeX = (Math.sign(dir.x) * 13.6 - center.x) / dir.x
     const edgeZ = (Math.sign(dir.z) * 13.7 - center.z) / dir.z
     if (!forest && dir.x) length = Math.min(length, edgeX)
     if (!forest && dir.z) length = Math.min(length, edgeZ)
-    for (const box of forest?.obstacles ?? map.obstacles) {
+    for (const box of inside && farm ? farm.world.obstacles : (forest?.obstacles ?? map.obstacles)) {
       if (ray.intersectBox(box, hit)) length = Math.min(length, Math.max(0.68, center.distanceTo(hit) - 0.23))
     }
     cameraDistance = Math.min(length, T.MathUtils.damp(cameraDistance, length, 7, dt))
@@ -358,13 +448,13 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
     player.visible = cameraDistance > 1.08
     motes.rotation.y = time * 0.017
     motes.position.y = 0.18 * Math.sin(time * 0.65)
-    if (!forest) map.camera(camera.position, playerPos)
-    renderer.render(forest?.scene ?? scene, camera)
+    if (!forest && !inside) map.camera(camera.position, playerPos)
+    renderer.render(inside && farm ? farm.world.scene : (forest?.scene ?? scene), camera)
     if (!ready) {
       ready = true
       events.loaded(100)
     }
-    frame = requestAnimationFrame(tick)
+    if (!paused) frame = requestAnimationFrame(tick)
   }
   const motes = valley(scene)
   let loaded = 0
@@ -412,7 +502,17 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
   return {
     input,
     act,
+    inFarm: () => inside,
     travel,
+    enterFarm,
+    leaveFarm,
+    strike,
+    visit(s: Station) {
+      if (inside) farm?.visit(s)
+    },
+    fight() {
+      if (inside) farm?.begin()
+    },
     checkpoint,
     restart() {
       reset()
@@ -444,7 +544,7 @@ export function createGame(canvas: HTMLCanvasElement, events: Events) {
       input.dispose()
       motion?.dispose()
       light.shadow.dispose()
-      disposeAll([scene, ...assets.values()])
+      disposeAll([scene, ...(farm ? [farm.world.scene] : []), ...assets.values()])
       renderer.dispose()
     },
   }
